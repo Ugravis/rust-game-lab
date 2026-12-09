@@ -1,0 +1,18 @@
+# Build output
+/target/
+
+# Personal notes
+notes.md
+notes/
+
+# Local AI assistant config
+CLAUDE.md
+.claude/
+
+# OS / editors
+.DS_Store
+.idea/
+*.swp
+
+# Profiling captures
+*.tracy
