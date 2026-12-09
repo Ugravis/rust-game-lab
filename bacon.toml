@@ -1,0 +1,18 @@
+# Bacon: background code checker. Run `bacon` (default job: dev).
+default_job = "dev"
+
+# Rebuild and relaunch the game on every source change (uses the `cargo dev` alias).
+[jobs.dev]
+command = ["cargo", "dev"]
+need_stdout = true
+allow_warnings = true
+background = false
+on_change_strategy = "kill_then_restart"
+kill = ["kill", "-s", "INT"]
+watch = ["crates", "Cargo.toml"]
+
+# Same checks as CI (uses the `cargo lint` alias).
+[jobs.lint]
+command = ["cargo", "lint", "--color", "always"]
+need_stdout = false
+watch = ["crates", "Cargo.toml"]
