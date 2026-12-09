@@ -36,6 +36,13 @@ cargo perf   # optimized build with FPS overlay: use this to measure performance
 cargo lint   # same checks as CI
 ```
 
+Optional: [bacon](https://dystroy.org/bacon/) relaunches the game on every save (`cargo install bacon --locked`).
+
+```sh
+bacon        # job dev: kill and restart `cargo dev` on change
+bacon lint   # job lint: `cargo lint` on change
+```
+
 The first build compiles Bevy and takes several minutes; later builds take seconds.
 
 ### Controls
@@ -64,6 +71,7 @@ The first build compiles Bevy and takes several minutes; later builds take secon
 ├── Cargo.toml            # workspace: shared versions, lints, build profiles
 ├── rust-toolchain.toml   # pinned Rust version
 ├── .cargo/config.toml    # cargo aliases (dev, perf, lint)
+├── bacon.toml            # bacon jobs (dev, lint)
 ├── crates/
 │   └── game/             # executable: window setup, plugin assembly
 └── .github/              # CI, PR template, dependabot
