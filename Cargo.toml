@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Single source of truth for dependency versions. Crates use `dep = { workspace = true }`.
+# Bevy ecosystem crates must all target the same Bevy version: upgrade them together.
+[workspace.dependencies]
+bevy = "0.20.1"
+bevy-inspector-egui = "0.38.0"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+# Bevy systems routinely take many parameters and complex Query types.
+too_many_arguments = "allow"
+type_complexity = "allow"
+
+# Dev: our code compiles fast, dependencies (Bevy) are fully optimized.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+# Release: maximum runtime performance.
+[profile.release]
+codegen-units = 1
+lto = "thin"

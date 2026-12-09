@@ -1,0 +1,7 @@
+[alias]
+# Fast iteration: dynamic linking, asset hot-reload, inspector, FPS overlay.
+dev = "run -p game --features dev,fps"
+# Real performance measurement: optimized build, FPS overlay only.
+perf = "run -p game --release --features fps"
+# Same checks as CI.
+lint = "clippy --workspace --all-targets --all-features -- -D warnings"

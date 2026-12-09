@@ -1,0 +1,64 @@
+# Rust Game Lab
+
+Experiments, tools and, eventually, a playable 3D game built with Rust and [Bevy](https://bevyengine.org).
+Target genres: adventure, contemplation, simulation (including vehicles).
+
+**Performance is rule #1:** every feature is designed for a stable 60 fps on desktop.
+
+## Stack
+
+Status: ✅ in use · 🗓️ planned (added when a feature needs it)
+
+| Domain | Choice | Status |
+|---|---|---|
+| Language | [Rust](https://www.rust-lang.org) 1.100, edition 2024, pinned in `rust-toolchain.toml` | ✅ |
+| Engine | [Bevy](https://bevyengine.org) 0.20: ECS, renderer, windowing ([winit](https://github.com/rust-windowing/winit)), GPU abstraction ([wgpu](https://wgpu.rs): Metal / Vulkan / DX12) | ✅ |
+| Dev tools | [bevy-inspector-egui](https://github.com/jakobhellermann/bevy-inspector-egui) (world inspector), Bevy FPS overlay | ✅ |
+| Physics | [Avian 3D](https://github.com/avianphysics/avian): rigid bodies, colliders, raycast vehicle suspension. Fallback: [bevy_rapier3d](https://github.com/dimforge/bevy_rapier) | 🗓️ |
+| Input | [bevy_enhanced_input](https://github.com/simgine/bevy_enhanced_input): actions and contexts, keyboard/mouse/gamepad | 🗓️ |
+| In-game UI | `bevy_ui` (built in): flexbox/grid layout, ECS-based | 🗓️ |
+| Tool UI | [bevy_egui](https://github.com/vladbat00/bevy_egui): immediate-mode panels for editor tools | 🗓️ |
+| Assets | Blender → glTF, [Skein](https://github.com/rust-adventure/skein) (Bevy components in Blender), KTX2 compressed textures, [bevy_asset_loader](https://github.com/NiklasEi/bevy_asset_loader) | 🗓️ |
+| Procedural | [noise](https://github.com/Razaekel/noise-rs), WGSL compute shaders | 🗓️ |
+| Audio | [bevy_seedling](https://github.com/CorvusPrudens/bevy_seedling): spatial audio | 🗓️ |
+| Data | [serde](https://serde.rs) + [RON](https://github.com/ron-rs/ron): configs, tuning, saves | 🗓️ |
+| Profiling | [Tracy](https://github.com/wolfpld/tracy) (`bevy/trace_tracy`), Xcode Metal debugger | 🗓️ |
+| CI | GitHub Actions: rustfmt, clippy, tests, Conventional PR titles | ✅ |
+
+## Getting started
+
+Requirements: [rustup](https://rustup.rs). The pinned toolchain installs automatically on first build.
+Primary platform: macOS (Apple Silicon). Linux and Windows builds are checked in CI only.
+
+```sh
+cargo dev    # development: fast rebuilds, asset hot-reload, inspector, FPS overlay
+cargo perf   # optimized build with FPS overlay: use this to measure performance
+cargo lint   # same checks as CI
+```
+
+The first build compiles Bevy and takes several minutes; later builds take seconds.
+
+### Cargo features (`crates/game`)
+
+| Feature | Content | Shipped |
+|---|---|---|
+| `dev` | Dynamic linking, asset hot-reload, world inspector | Never |
+| `fps` | On-screen FPS overlay | No |
+
+## Project structure
+
+```
+.
+├── Cargo.toml            # workspace: shared versions, lints, build profiles
+├── rust-toolchain.toml   # pinned Rust version
+├── .cargo/config.toml    # cargo aliases (dev, perf, lint)
+├── crates/
+│   └── game/             # executable: window setup, plugin assembly
+└── .github/              # CI, PR template, dependabot
+```
+
+Each domain (world, player, vehicles, editor…) becomes its own crate exposing a Bevy `Plugin`, created only when needed. `game` assembles them.
+
+## Contributing
+
+Git flow, commit and PR conventions: see [CONTRIBUTING.md](CONTRIBUTING.md).
