@@ -3,6 +3,8 @@
 
 use bevy::prelude::*;
 
+use crate::camera::FreeCamera;
+
 pub struct SandboxPlugin;
 
 impl Plugin for SandboxPlugin {
@@ -41,6 +43,7 @@ fn setup(
     commands.spawn((
         Name::new("Camera"),
         Camera3d::default(),
+        FreeCamera::default(),
         Transform::from_xyz(-6.0, 4.0, 8.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 }

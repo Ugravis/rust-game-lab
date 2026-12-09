@@ -1,5 +1,7 @@
 //! Game entry point: configures the window and assembles the plugins. No game logic here.
 
+mod camera;
+mod cursor_capture;
 mod sandbox;
 
 #[cfg(feature = "dev")]
@@ -21,7 +23,11 @@ fn main() -> AppExit {
         }),
         ..default()
     }))
-    .add_plugins(sandbox::SandboxPlugin);
+    .add_plugins((
+        cursor_capture::CursorCapturePlugin,
+        camera::FreeCameraPlugin,
+        sandbox::SandboxPlugin,
+    ));
 
     #[cfg(feature = "dev")]
     app.add_plugins(dev::DevPlugin);

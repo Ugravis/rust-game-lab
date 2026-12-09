@@ -38,6 +38,18 @@ cargo lint   # same checks as CI
 
 The first build compiles Bevy and takes several minutes; later builds take seconds.
 
+### Controls
+
+| Input | Action |
+|---|---|
+| Mouse | Look around (cursor captured at startup) |
+| `ZQSD` (AZERTY) / `WASD` (QWERTY) / arrows | Move |
+| `Space` / `C` | Up / down |
+| `Shift` | Speed boost |
+| Mouse wheel | Base speed |
+| `Esc` | Release the cursor |
+| Left click on the scene | Capture the cursor again |
+
 ### Cargo features (`crates/game`)
 
 | Feature | Content | Shipped |
