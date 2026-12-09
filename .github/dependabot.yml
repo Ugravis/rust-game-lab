@@ -1,0 +1,12 @@
+# Cargo dependencies are upgraded manually: Bevy ecosystem crates must move together.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: monthly
+    labels:
+      - "type: ci"
+    commit-message:
+      prefix: ci
