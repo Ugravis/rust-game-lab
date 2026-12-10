@@ -30,8 +30,9 @@ const PITCH_LIMIT: f32 = FRAC_PI_2 - 0.01;
 const ZOOM_STEP: f32 = 1.1;
 /// Elevation of the framed overview: high enough to see over the relief.
 const FRAME_PITCH: f32 = 50.0_f32.to_radians();
-/// Empty border around a framed sphere, as a fraction of its size.
-const FRAME_MARGIN: f32 = 1.05;
+/// Framing distance factor: 1 fits the whole bounding sphere, lower zooms in. The sphere
+/// is conservative for a flat map seen from above: below 1 the map still fits.
+const FRAME_MARGIN: f32 = 0.8;
 
 /// Orbit state of a camera. The camera's Transform is derived from it while orbiting.
 #[derive(Component)]

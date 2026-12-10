@@ -1,9 +1,10 @@
-//! Flat test map: an infinite physics ground under a large grey plane, plus a metric grid
-//! (1 m minor lines, 10 m major lines, red X and blue Z axes) where dev tools are compiled.
+//! Flat test map: a 200 m grey square, plus a metric grid (1 m minor lines, 10 m major
+//! lines, red X and blue Z axes) where dev tools are compiled. Small enough for the orbit
+//! overview to show it whole.
 //!
 //! A wall of crates and two balls give physics something to do (pause, step, reset tests).
 //!
-//! Cost: 2 triangles of ground, a half-space collider, 14 small dynamic bodies (asleep once
+//! Cost: 2 triangles of ground, a box collider, 14 small dynamic bodies (asleep once
 //! settled) and, with the grid, one transparent full-screen pass. The grid matters: on a
 //! uniform ground, speed and scale cannot be judged.
 
@@ -13,8 +14,10 @@ use bevy::prelude::*;
 use super::{MapBounds, MapKind, SpawnPoint};
 use crate::reset::ResetTo;
 
-/// Side of the visible ground, in meters. Beyond the fog: its edge is never seen.
-const GROUND_SIZE: f32 = 2000.0;
+/// Side of the ground, in meters.
+const GROUND_SIZE: f32 = 200.0;
+/// Thickness of the ground collider, below the surface.
+const GROUND_THICKNESS: f32 = 1.0;
 /// Side of the spawn square, in meters.
 const SPAWN_SIZE: f32 = 8.0;
 /// Crate side, in meters.
@@ -23,8 +26,6 @@ const CRATE: f32 = 0.8;
 const WALL: (u32, u32) = (4, 3);
 const WALL_DISTANCE: f32 = 10.0;
 const BALL_RADIUS: f32 = 0.4;
-/// Overview radius around the spawn: the ground is endless, the test area is not.
-const OVERVIEW_RADIUS: f32 = 30.0;
 
 pub struct FlatMapPlugin;
 
@@ -51,8 +52,11 @@ fn spawn(
             ..default()
         })),
         RigidBody::Static,
-        // Infinite: bodies never fall off the visible edge.
-        Collider::half_space(Vec3::Y),
+        // Same extent as the visible ground: bodies fall off its edge, not in mid-air.
+        children![(
+            Collider::cuboid(GROUND_SIZE, GROUND_THICKNESS, GROUND_SIZE),
+            Transform::from_xyz(0.0, -GROUND_THICKNESS * 0.5, 0.0),
+        )],
     ));
 
     #[cfg(any(feature = "dev", feature = "fps"))]
@@ -63,7 +67,9 @@ fn spawn(
             DespawnOnExit(MapKind::Flat),
             InfiniteGrid,
             InfiniteGridSettings {
-                fadeout_distance: 200.0,
+                // The grid is infinite, the ground is not: fading out at half the ground
+                // size keeps lines mostly on it. Also faded out in the orbit overview.
+                fadeout_distance: GROUND_SIZE * 0.5,
                 minor_line_color: Color::srgb(0.35, 0.35, 0.35),
                 major_line_color: Color::srgb(0.2, 0.2, 0.2),
                 ..default()
@@ -81,9 +87,10 @@ fn spawn(
         facing: Vec3::NEG_Z,
         size: SPAWN_SIZE,
     });
+    // Square centered on the origin: its corners lie at half the diagonal.
     commands.insert_resource(MapBounds {
-        center: Vec3::new(0.0, 0.0, -WALL_DISTANCE * 0.5),
-        radius: OVERVIEW_RADIUS,
+        center: Vec3::ZERO,
+        radius: GROUND_SIZE * 0.5 * std::f32::consts::SQRT_2,
     });
 }
 
