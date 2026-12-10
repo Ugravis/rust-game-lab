@@ -1,4 +1,4 @@
-//! Temporary test scene: ground, light, camera, a reference cube.
+//! Temporary test scene: ground, camera, a reference cube (light: see `environment`).
 //! Replaced by real world crates as they are built.
 
 use bevy::prelude::*;
@@ -29,15 +29,6 @@ fn setup(
         Mesh3d(meshes.add(Cuboid::new(1.0, 1.0, 1.0))),
         MeshMaterial3d(materials.add(Color::srgb(0.8, 0.55, 0.3))),
         Transform::from_xyz(0.0, 0.5, 0.0),
-    ));
-
-    commands.spawn((
-        Name::new("Sun"),
-        DirectionalLight {
-            shadow_maps_enabled: true,
-            ..default()
-        },
-        Transform::from_xyz(4.0, 8.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
     commands.spawn((

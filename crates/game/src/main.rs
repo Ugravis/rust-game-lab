@@ -4,6 +4,7 @@ mod camera;
 mod cursor_capture;
 #[cfg(any(feature = "dev", feature = "fps"))]
 mod debug;
+mod environment;
 mod physics;
 mod sandbox;
 mod tunables;
@@ -29,6 +30,7 @@ fn main() -> AppExit {
         cursor_capture::CursorCapturePlugin,
         camera::FreeCameraPlugin,
         physics::PhysicsPlugin,
+        environment::EnvironmentPlugin,
         sandbox::SandboxPlugin,
     ));
 
