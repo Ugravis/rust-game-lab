@@ -59,7 +59,7 @@ The first build compiles Bevy and takes several minutes; later builds take secon
 | `G` | Toggle physics debug render (`dev` only) |
 | `F2` | Cycle the performance overlay: basic → detailed (physics timings) → hidden (`fps` only) |
 | `F3` | Toggle VSync (`fps` only) |
-| `F4` | Free ↔ orbit camera (`dev` only; also in the debug panel, "Camera"). Orbit: left drag rotates, right / middle / Shift + left drag pans, wheel or pinch zooms |
+| `F4` | Free camera ↔ map overview (orbit) (`dev` only; also in the debug panel, "Camera"). Overview: left drag rotates, right / middle / Shift + left drag pans (cursor held in place), wheel or pinch zooms. Back to free: the previous free view is restored |
 | `F5` | Reset the world: physics props back in place, camera back on the spawn (`dev` only; also in the debug panel, "Map") |
 | `F6` | Next map: procedural terrain ↔ flat test map with metric grid (`dev` only; also in the debug panel, "Map") |
 

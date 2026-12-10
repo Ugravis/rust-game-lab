@@ -18,7 +18,7 @@ use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 
-use crate::maps::{MapKind, SpawnPoint};
+use crate::maps::{MapBounds, MapKind, SpawnPoint};
 use crate::tunables::{Group, TunablesAppExt};
 use generate::TerrainData;
 
@@ -272,6 +272,7 @@ fn finish_generation(
     terrain: Single<Entity, With<Terrain>>,
     water: Single<(&mut Transform, &mut Visibility), With<Water>>,
     spawn_point: Option<ResMut<SpawnPoint>>,
+    bounds: Option<ResMut<MapBounds>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut commands: Commands,
 ) {
@@ -304,6 +305,15 @@ fn finish_generation(
     match spawn_point {
         Some(mut current) => *current = spawn,
         None => commands.insert_resource(spawn),
+    }
+    // Square map centered on the origin: its corners lie at half the diagonal.
+    let new_bounds = MapBounds {
+        center: Vec3::new(0.0, data.water_level, 0.0),
+        radius: data.size * 0.5 * std::f32::consts::SQRT_2,
+    };
+    match bounds {
+        Some(mut current) => *current = new_bounds,
+        None => commands.insert_resource(new_bounds),
     }
 }
 

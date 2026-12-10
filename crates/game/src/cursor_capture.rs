@@ -10,6 +10,9 @@
 //!     egui's own picking block is unreliable for this: egui stops reporting interest as
 //!     soon as a button is held over a non-interactive area, so the click reaches the window.
 //!
+//! [`CursorHeld`] locks and hides the cursor without capture mode (no crosshair), for drags
+//! that must not move it (orbit camera): it reappears where it was.
+//!
 //! Why on release, not on press: some UI zones are only claimed once pressed (egui's resize
 //! handles sit outside the window rect and are not "hovered"). At press time we only know
 //! the previous frame's UI state; during the gesture, the UI reports it is using the pointer.
@@ -23,6 +26,7 @@ impl Plugin for CursorCapturePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(CursorCaptured(true))
             .insert_resource(CaptureOnClick(true))
+            .init_resource::<CursorHeld>()
             .init_resource::<PointerOverExternalUi>()
             .add_systems(Startup, spawn_crosshair)
             .add_observer(capture_on_scene_click)
@@ -34,7 +38,9 @@ impl Plugin for CursorCapturePlugin {
                     // `or_eager` evaluates both sides, so `on_message` always drains its
                     // reader (`or_else` would short-circuit and see stale messages later).
                     apply_capture.run_if(
-                        resource_changed::<CursorCaptured>.or_eager(on_message::<WindowFocused>),
+                        resource_changed::<CursorCaptured>
+                            .or_eager(resource_changed::<CursorHeld>)
+                            .or_eager(on_message::<WindowFocused>),
                     ),
                 )
                     .chain(),
@@ -51,6 +57,10 @@ pub struct CursorCaptured(pub bool);
 /// cursor (orbit camera).
 #[derive(Resource, PartialEq)]
 pub struct CaptureOnClick(pub bool);
+
+/// Locks the cursor in place, hidden, while `true`. Set by controllers during a drag.
+#[derive(Resource, Default, PartialEq)]
+pub struct CursorHeld(pub bool);
 
 /// Set by UI layers that `bevy_picking` cannot see reliably (egui), so that this module
 /// never depends on them. `true` means a click belongs to that UI, not to the scene.
@@ -124,11 +134,12 @@ fn release_on_escape_or_focus_loss(
 /// Translates the intent into OS cursor state and crosshair visibility.
 fn apply_capture(
     captured: Res<CursorCaptured>,
+    held: Res<CursorHeld>,
     window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
     mut crosshair: Single<&mut Visibility, With<Crosshair>>,
 ) {
     let (window, mut cursor) = window.into_inner();
-    let locked = captured.0 && window.focused;
+    let locked = (captured.0 || held.0) && window.focused;
 
     cursor.grab_mode = if locked {
         CursorGrabMode::Locked
@@ -141,7 +152,7 @@ fn apply_capture(
     if window.focused {
         cursor.visible = !locked;
     }
-    **crosshair = if locked {
+    **crosshair = if captured.0 && window.focused {
         Visibility::Inherited
     } else {
         Visibility::Hidden

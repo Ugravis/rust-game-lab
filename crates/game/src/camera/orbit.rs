@@ -1,21 +1,26 @@
 //! Orbit camera controller, like three.js `OrbitControls`: the camera turns around a focus
-//! point, with a free cursor.
+//! point, with a free cursor. [`OrbitCamera::frame`] fits a sphere (the whole map) in view.
 //!
 //! Controls (ignored while the pointer is over a debug UI window):
 //! - Left drag: rotate around the focus.
 //! - Right or middle drag, or Shift + left drag: pan (moves the focus).
 //! - Mouse wheel, trackpad pinch: zoom (distance to the focus).
+//!
+//! During a drag the cursor is held in place, hidden ([`CursorHeld`]): it reappears where
+//! the drag started.
 
 use std::f32::consts::FRAC_PI_2;
 
 use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::input::gestures::PinchGesture;
-use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollPixelsPerLine};
+use bevy::input::mouse::{
+    AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollPixelsPerLine,
+};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::cursor_capture::PointerOverExternalUi;
+use crate::cursor_capture::{CursorHeld, PointerOverExternalUi};
 
 /// Distance limits to the focus, in meters.
 const MIN_RADIUS: f32 = 1.0;
@@ -24,6 +29,10 @@ const MAX_RADIUS: f32 = 5000.0;
 const PITCH_LIMIT: f32 = FRAC_PI_2 - 0.01;
 /// Zoom factor per wheel line.
 const ZOOM_STEP: f32 = 1.1;
+/// Elevation of the framed overview: high enough to see over the relief.
+const FRAME_PITCH: f32 = 50.0_f32.to_radians();
+/// Empty border around a framed sphere, as a fraction of its size.
+const FRAME_MARGIN: f32 = 1.05;
 
 /// Orbit state of a camera. The camera's Transform is derived from it while orbiting.
 #[derive(Component)]
@@ -35,9 +44,9 @@ pub struct OrbitCamera {
     yaw: f32,
     pitch: f32,
     radius: f32,
-    /// Set by [`Self::orbit_around`], applied before the next input.
-    pending_focus: Option<Vec3>,
-    drag: Option<Drag>,
+    /// Set by [`Self::orbit_around`] / [`Self::frame`], applied before the next input.
+    pending: Option<Pending>,
+    drag: Option<DragKind>,
 }
 
 impl Default for OrbitCamera {
@@ -48,7 +57,7 @@ impl Default for OrbitCamera {
             yaw: 0.0,
             pitch: 0.0,
             radius: 10.0,
-            pending_focus: None,
+            pending: None,
             drag: None,
         }
     }
@@ -57,7 +66,13 @@ impl Default for OrbitCamera {
 impl OrbitCamera {
     /// Orbits around `focus` from where the camera currently is.
     pub fn orbit_around(&mut self, focus: Vec3) {
-        self.pending_focus = Some(focus);
+        self.pending = Some(Pending::Around(focus));
+    }
+
+    /// Orbits around `center`, far enough to see the whole sphere, from above, keeping the
+    /// current heading.
+    pub fn frame(&mut self, center: Vec3, radius: f32) {
+        self.pending = Some(Pending::Frame { center, radius });
     }
 
     /// Camera position for the current angles and distance.
@@ -69,10 +84,9 @@ impl OrbitCamera {
 }
 
 #[derive(Clone, Copy)]
-struct Drag {
-    kind: DragKind,
-    /// Cursor position on the previous frame, in logical pixels.
-    last: Vec2,
+enum Pending {
+    Around(Vec3),
+    Frame { center: Vec3, radius: f32 },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -83,34 +97,58 @@ enum DragKind {
 
 /// Order: take a new focus, read input, then write the Transform.
 pub(super) fn systems() -> ScheduleConfigs<ScheduleSystem> {
-    (apply_pending_focus, drag, zoom, update_transform).chain()
+    (apply_pending, drag, zoom, update_transform).chain()
 }
 
-fn apply_pending_focus(mut query: Query<(&Transform, &mut OrbitCamera)>) {
-    for (transform, mut orbit) in &mut query {
-        let Some(focus) = orbit.pending_focus.take() else {
+fn apply_pending(mut query: Query<(&Transform, &Projection, &mut OrbitCamera)>) {
+    for (transform, projection, mut orbit) in &mut query {
+        let Some(pending) = orbit.pending.take() else {
             continue;
         };
-        let offset = transform.translation - focus;
+        let (focus, radius, yaw, pitch) = match pending {
+            Pending::Around(focus) => {
+                // Angles of the focus → camera direction (inverse of `eye`).
+                let offset = transform.translation - focus;
+                let dir = offset.normalize_or(Vec3::Z);
+                (focus, offset.length(), dir.x.atan2(dir.z), dir.y.asin())
+            }
+            Pending::Frame { center, radius } => {
+                // The sphere fits the narrower of the two fields of view.
+                let half_fov = match projection {
+                    Projection::Perspective(p) => {
+                        let half_vertical = p.fov * 0.5;
+                        let half_horizontal = (half_vertical.tan() * p.aspect_ratio).atan();
+                        half_vertical.min(half_horizontal)
+                    }
+                    _ => FRAC_PI_2 * 0.5,
+                };
+                // Heading kept: placed behind the focus, the camera still faces the same way.
+                let back = transform.back();
+                let yaw = if back.x == 0.0 && back.z == 0.0 {
+                    orbit.yaw
+                } else {
+                    back.x.atan2(back.z)
+                };
+                let distance = radius * FRAME_MARGIN / half_fov.sin();
+                (center, distance, yaw, FRAME_PITCH)
+            }
+        };
+        orbit.yaw = yaw;
         orbit.focus = focus;
-        orbit.radius = offset.length().clamp(MIN_RADIUS, MAX_RADIUS);
-        // Inverse of `eye`: angles of the focus → camera direction.
-        let dir = offset.normalize_or(Vec3::Z);
-        orbit.yaw = dir.x.atan2(dir.z);
-        orbit.pitch = dir.y.asin().clamp(-PITCH_LIMIT, PITCH_LIMIT);
+        orbit.radius = radius.clamp(MIN_RADIUS, MAX_RADIUS);
+        orbit.pitch = pitch.clamp(-PITCH_LIMIT, PITCH_LIMIT);
     }
 }
 
 fn drag(
     buttons: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
+    motion: Res<AccumulatedMouseMotion>,
     over_ui: Res<PointerOverExternalUi>,
+    mut held: ResMut<CursorHeld>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut query: Query<(&Transform, &Projection, &mut OrbitCamera)>,
 ) {
-    let Some(cursor) = window.cursor_position() else {
-        return;
-    };
     let pan_button = buttons.any_just_pressed([MouseButton::Right, MouseButton::Middle]);
     let rotate_button = buttons.just_pressed(MouseButton::Left);
     let released =
@@ -125,25 +163,21 @@ fn drag(
         // A drag starting on a UI window belongs to that window.
         if orbit.drag.is_none() && (pan_button || rotate_button) && !over_ui.0 {
             let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-            let kind = if pan_button || shift {
+            orbit.drag = Some(if pan_button || shift {
                 DragKind::Pan
             } else {
                 DragKind::Rotate
-            };
-            orbit.drag = Some(Drag { kind, last: cursor });
+            });
         }
-        let Some(drag) = orbit.drag else {
+        // Raw mouse motion: the cursor is locked, its position does not change.
+        let delta = motion.delta;
+        let Some(kind) = orbit.drag else {
             continue;
         };
-        let delta = cursor - drag.last;
-        orbit.drag = Some(Drag {
-            last: cursor,
-            ..drag
-        });
         if delta == Vec2::ZERO {
             continue;
         }
-        match drag.kind {
+        match kind {
             DragKind::Rotate => {
                 // Drag right: the scene turns right. Drag down: view from higher up.
                 orbit.yaw -= delta.x * orbit.sensitivity;
@@ -155,8 +189,8 @@ fn drag(
                     Projection::Perspective(p) => p.fov,
                     _ => FRAC_PI_2,
                 };
-                // World size of one pixel at the focus distance: the point under the
-                // cursor follows it.
+                // World size of one pixel at the focus distance: the ground under the
+                // cursor follows the mouse.
                 let meters_per_pixel = 2.0 * orbit.radius * (fov * 0.5).tan() / window_height;
                 let shift =
                     (-delta.x * *transform.right() + delta.y * *transform.up()) * meters_per_pixel;
@@ -164,6 +198,8 @@ fn drag(
             }
         }
     }
+    let dragging = query.iter().any(|(_, _, orbit)| orbit.drag.is_some());
+    held.set_if_neq(CursorHeld(dragging));
 }
 
 fn zoom(

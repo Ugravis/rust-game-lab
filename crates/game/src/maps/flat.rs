@@ -10,7 +10,7 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use super::{MapKind, SpawnPoint};
+use super::{MapBounds, MapKind, SpawnPoint};
 use crate::reset::ResetTo;
 
 /// Side of the visible ground, in meters. Beyond the fog: its edge is never seen.
@@ -23,6 +23,8 @@ const CRATE: f32 = 0.8;
 const WALL: (u32, u32) = (4, 3);
 const WALL_DISTANCE: f32 = 10.0;
 const BALL_RADIUS: f32 = 0.4;
+/// Overview radius around the spawn: the ground is endless, the test area is not.
+const OVERVIEW_RADIUS: f32 = 30.0;
 
 pub struct FlatMapPlugin;
 
@@ -78,6 +80,10 @@ fn spawn(
         position: Vec3::ZERO,
         facing: Vec3::NEG_Z,
         size: SPAWN_SIZE,
+    });
+    commands.insert_resource(MapBounds {
+        center: Vec3::new(0.0, 0.0, -WALL_DISTANCE * 0.5),
+        radius: OVERVIEW_RADIUS,
     });
 }
 

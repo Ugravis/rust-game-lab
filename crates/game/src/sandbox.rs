@@ -4,8 +4,8 @@
 
 use bevy::prelude::*;
 
-use crate::camera::{CameraMode, FreeCamera, OrbitCamera};
-use crate::maps::SpawnPoint;
+use crate::camera::{ActiveCameraMode, CameraMode, FreeCamera, OrbitCamera};
+use crate::maps::{MapBounds, SpawnPoint};
 use crate::reset::ResetWorld;
 
 pub struct SandboxPlugin;
@@ -29,9 +29,6 @@ impl Plugin for SandboxPlugin {
 
 /// Eye height of a standing adult, in meters.
 const EYE_HEIGHT: f32 = 1.7;
-/// Orbit view of the spawn: distance behind it and height, in meters.
-const ORBIT_BACK: f32 = 20.0;
-const ORBIT_HEIGHT: f32 = 12.0;
 /// Mannequin distance in front of the spawn, in meters: inside the square, in view.
 const MANNEQUIN_DISTANCE: f32 = 3.0;
 /// Width of the spawn square's outline, in meters.
@@ -55,6 +52,12 @@ fn setup(
     commands.spawn((
         Name::new("Camera"),
         Camera3d::default(),
+        // The default far plane (1 km) would cull parts of the map from the overview.
+        // Culling only: the depth range is infinite (reverse-Z), no precision lost.
+        Projection::Perspective(PerspectiveProjection {
+            far: 5000.0,
+            ..default()
+        }),
         FreeCamera::default(),
         OrbitCamera::default(),
         Transform::from_xyz(0.0, 200.0, 600.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -119,23 +122,28 @@ fn spawn_mannequin(
         });
 }
 
-/// Free mode: at eye height on the spawn. Orbit mode: overlooking the spawn, focused on it.
+/// Free view at eye height on the spawn. In orbit mode it is parked for later, and the
+/// overview frames the map.
 fn place_camera(
     spawn: Res<SpawnPoint>,
-    mode: Res<CameraMode>,
+    bounds: Option<Res<MapBounds>>,
+    mode: Res<ActiveCameraMode>,
     camera: Single<(&mut Transform, &mut FreeCamera, &mut OrbitCamera)>,
 ) {
     let (mut transform, mut free, mut orbit) = camera.into_inner();
-    match *mode {
+    let eye = spawn.position + Vec3::Y * EYE_HEIGHT;
+    let view = Transform::from_translation(eye).looking_to(spawn.facing, Vec3::Y);
+    match mode.0 {
         CameraMode::Free => {
-            let eye = spawn.position + Vec3::Y * EYE_HEIGHT;
-            *transform = Transform::from_translation(eye).looking_to(spawn.facing, Vec3::Y);
+            *transform = view;
             free.resync();
         }
         CameraMode::Orbit => {
-            let eye = spawn.position - spawn.facing * ORBIT_BACK + Vec3::Y * ORBIT_HEIGHT;
-            *transform = Transform::from_translation(eye).looking_at(spawn.position, Vec3::Y);
-            orbit.orbit_around(spawn.position);
+            free.parked = Some(view);
+            match bounds {
+                Some(bounds) => orbit.frame(bounds.center, bounds.radius),
+                None => orbit.orbit_around(spawn.position),
+            }
         }
     }
     free.speed = FreeCamera::default().speed;

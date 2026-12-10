@@ -1,9 +1,9 @@
 //! Maps: which world is loaded, and where the player starts in it.
 //!
 //! The current map is the [`MapKind`] state. Each map spawns its entities on
-//! `OnEnter(MapKind::X)` with `DespawnOnExit(MapKind::X)`, and inserts a [`SpawnPoint`]
-//! once its ground is ready. Leaving a map removes the [`SpawnPoint`]: other modules react
-//! to it being added (new map), changed (same map, regenerated) or removed.
+//! `OnEnter(MapKind::X)` with `DespawnOnExit(MapKind::X)`, and inserts a [`SpawnPoint`] and
+//! its [`MapBounds`] once its ground is ready. Leaving a map removes both: other modules
+//! react to the spawn point being added (new map), changed (regenerated) or removed.
 //!
 //! To switch maps, edit [`SelectedMap`] (debug panel, "Map" section): the state follows.
 
@@ -25,7 +25,7 @@ impl Plugin for MapsPlugin {
                 apply_selection.run_if(resource_changed::<SelectedMap>),
             );
         for map in [MapKind::Terrain, MapKind::Flat] {
-            app.add_systems(OnExit(map), remove_spawn);
+            app.add_systems(OnExit(map), remove_map_resources);
         }
     }
 }
@@ -68,6 +68,13 @@ pub struct SpawnPoint {
     pub size: f32,
 }
 
+/// Sphere enclosing the interesting part of the map: what the overview camera frames.
+#[derive(Resource, Clone, Copy)]
+pub struct MapBounds {
+    pub center: Vec3,
+    pub radius: f32,
+}
+
 fn apply_selection(
     selected: Res<SelectedMap>,
     current: Res<State<MapKind>>,
@@ -79,8 +86,9 @@ fn apply_selection(
     }
 }
 
-/// `OnExit` runs, and applies its commands, before the next map's `OnEnter`: a spawn point
-/// inserted on enter survives.
-fn remove_spawn(mut commands: Commands) {
+/// `OnExit` runs, and applies its commands, before the next map's `OnEnter`: resources
+/// inserted on enter survive.
+fn remove_map_resources(mut commands: Commands) {
     commands.remove_resource::<SpawnPoint>();
+    commands.remove_resource::<MapBounds>();
 }

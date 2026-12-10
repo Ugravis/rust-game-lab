@@ -2,8 +2,8 @@
 //! - [`CameraMode::Free`]: free-fly, FPS-style mouse look, cursor captured (below).
 //! - [`CameraMode::Orbit`]: turns around a focus point, cursor free (see [`orbit`]).
 //!
-//! Switching to orbit focuses on the ground point at the screen center (physics raycast).
-//! Switching back keeps the camera where it is.
+//! Orbit is the map overview: switching to it frames the whole map ([`MapBounds`]).
+//! Switching back returns to the free view left when entering orbit.
 //!
 //! Free-fly controller:
 //! Bevy ships `FreeCameraPlugin` (feature `free_camera`), but it does not fit our needs:
@@ -18,41 +18,42 @@
 
 use std::f32::consts::FRAC_PI_2;
 
-use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::input::mouse::{
     AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollPixelsPerLine,
 };
 use bevy::prelude::*;
 
-use crate::cursor_capture::{CaptureOnClick, CursorCaptured, is_captured};
+use crate::cursor_capture::{CaptureOnClick, CursorCaptured, CursorHeld, is_captured};
+use crate::maps::MapBounds;
 use crate::tunables::TunablesAppExt;
 
 mod orbit;
 
 pub use orbit::OrbitCamera;
 
-/// Farthest ground point the orbit focus snaps to, in meters.
-const MAX_FOCUS_DISTANCE: f32 = 2000.0;
-/// Orbit distance when no ground is under the screen center.
+/// Orbit distance when the map has no bounds yet (still generating), in meters.
 const DEFAULT_FOCUS_DISTANCE: f32 = 30.0;
 
 pub struct CameraPlugin;
 
 impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.register_tunable::<CameraMode>("Camera").add_systems(
-            Update,
-            (
-                apply_mode.run_if(resource_changed::<CameraMode>),
-                // `run_if`: the systems are skipped entirely in the other mode.
-                // `.chain()`: rotate first, then move along the new orientation.
-                (look, adjust_speed, fly)
-                    .chain()
-                    .run_if(resource_equals(CameraMode::Free).and_then(is_captured)),
-                orbit::systems().run_if(resource_equals(CameraMode::Orbit)),
-            )
-                .chain(),
-        );
+        app.register_tunable::<CameraMode>("Camera")
+            .init_resource::<ActiveCameraMode>()
+            .add_systems(
+                Update,
+                (
+                    apply_mode.run_if(resource_changed::<CameraMode>),
+                    // Controllers follow the *applied* mode: a request written mid-frame,
+                    // after `apply_mode`, must not run a controller that was not set up.
+                    // `.chain()`: rotate first, then move along the new orientation.
+                    (look, adjust_speed, fly).chain().run_if(
+                        resource_equals(ActiveCameraMode(CameraMode::Free)).and_then(is_captured),
+                    ),
+                    orbit::systems().run_if(resource_equals(ActiveCameraMode(CameraMode::Orbit))),
+                )
+                    .chain(),
+            );
     }
 }
 
@@ -77,32 +78,46 @@ impl CameraMode {
     }
 }
 
-/// Hands the cursor to the new mode and syncs the new controller with the current view.
+/// The mode currently driving the camera: [`CameraMode`] once applied. Read-only outside
+/// this module.
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct ActiveCameraMode(pub CameraMode);
+
+/// Hands the cursor to the new mode. Orbit: parks the free view and frames the map.
+/// Free: back to the parked view.
 fn apply_mode(
     mode: Res<CameraMode>,
+    mut active: ResMut<ActiveCameraMode>,
+    bounds: Option<Res<MapBounds>>,
     mut captured: ResMut<CursorCaptured>,
     mut capture_on_click: ResMut<CaptureOnClick>,
-    spatial: SpatialQuery,
-    camera: Single<(&Transform, &mut FreeCamera, &mut OrbitCamera)>,
+    mut held: ResMut<CursorHeld>,
+    camera: Single<(&mut Transform, &mut FreeCamera, &mut OrbitCamera)>,
 ) {
-    let (transform, mut free, mut orbit) = camera.into_inner();
+    // Also runs when the request is rewritten with the same mode: nothing to do then.
+    if active.0 == *mode && !mode.is_added() {
+        return;
+    }
+    active.0 = *mode;
+    let (mut transform, mut free, mut orbit) = camera.into_inner();
     let orbiting = *mode == CameraMode::Orbit;
     // Orbit drags need the cursor: clicks on the scene must not capture it.
     capture_on_click.set_if_neq(CaptureOnClick(!orbiting));
     captured.set_if_neq(CursorCaptured(!orbiting));
+    // A drag interrupted by the switch must not leave the cursor locked.
+    held.set_if_neq(CursorHeld(false));
     if orbiting {
-        let forward = transform.forward();
-        let distance = spatial
-            .cast_ray(
-                transform.translation,
-                forward,
-                MAX_FOCUS_DISTANCE,
-                true,
-                &SpatialQueryFilter::default(),
-            )
-            .map_or(DEFAULT_FOCUS_DISTANCE, |hit| hit.distance);
-        orbit.orbit_around(transform.translation + forward * distance);
+        free.parked = Some(*transform);
+        match bounds {
+            Some(bounds) => orbit.frame(bounds.center, bounds.radius),
+            None => orbit
+                .orbit_around(transform.translation + transform.forward() * DEFAULT_FOCUS_DISTANCE),
+        }
     } else {
+        // `None` at startup (never orbited): the camera stays put.
+        if let Some(parked) = free.parked.take() {
+            *transform = parked;
+        }
         free.resync();
     }
 }
@@ -115,6 +130,8 @@ pub struct FreeCamera {
     pub boost: f32,
     /// Radians per pixel of mouse movement.
     pub sensitivity: f32,
+    /// Free view saved while another mode drives the camera, restored when coming back.
+    pub parked: Option<Transform>,
     /// Angles kept separately from the Transform: rebuilding the rotation from yaw/pitch
     /// each frame avoids accumulating roll and floating-point drift.
     yaw: f32,
@@ -130,6 +147,7 @@ impl Default for FreeCamera {
             speed: 12.0,
             boost: 5.0,
             sensitivity: 0.003,
+            parked: None,
             yaw: 0.0,
             pitch: 0.0,
             initialized: false,
