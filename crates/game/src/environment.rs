@@ -4,9 +4,12 @@
 //! copies it to Bevy's light components and resources when it changes. Everything here
 //! is cheap: no shadow maps, a flat clear color for the sky, fog computed in the material
 //! shader (a few instructions per pixel).
+//!
+//! No fog in the orbit overview: it is far above the map, the fog would hide it.
 
 use bevy::prelude::*;
 
+use crate::camera::{ActiveCameraMode, CameraMode};
 use crate::tunables::{Group, TunablesAppExt};
 
 pub struct EnvironmentPlugin;
@@ -18,7 +21,10 @@ impl Plugin for EnvironmentPlugin {
             // Also true on the first frame (resource just added): initial setup.
             .add_systems(
                 Update,
-                apply_settings.run_if(resource_changed::<EnvironmentSettings>),
+                apply_settings.run_if(
+                    resource_changed::<EnvironmentSettings>
+                        .or_eager(resource_changed::<ActiveCameraMode>),
+                ),
             );
     }
 }
@@ -98,6 +104,7 @@ fn apply_settings(
     settings: Res<EnvironmentSettings>,
     sun: Single<(&mut DirectionalLight, &mut Transform), With<Sun>>,
     cameras: Query<Entity, With<Camera3d>>,
+    camera_mode: Res<ActiveCameraMode>,
     mut commands: Commands,
 ) {
     let s = &*settings;
@@ -121,7 +128,7 @@ fn apply_settings(
     commands.insert_resource(ClearColor(s.sky_color));
 
     for camera in &cameras {
-        if s.fog_enabled {
+        if s.fog_enabled && camera_mode.0 != CameraMode::Orbit {
             commands.entity(camera).insert(DistanceFog {
                 color: s.sky_color,
                 falloff: FogFalloff::Linear {

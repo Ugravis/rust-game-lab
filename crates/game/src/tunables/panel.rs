@@ -26,9 +26,18 @@ pub struct DebugPanelPlugin;
 impl Plugin for DebugPanelPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Sections>()
-            .add_systems(EguiPrimaryContextPass, draw_panel);
+            .insert_resource(DebugUiVisible(true))
+            .add_systems(
+                EguiPrimaryContextPass,
+                draw_panel.run_if(resource_equals(DebugUiVisible(true))),
+            );
     }
 }
+
+/// Whether debug windows (this panel, and any other that follows it) are drawn. Hidden,
+/// they cost nothing: their systems are skipped.
+#[derive(Resource, PartialEq)]
+pub struct DebugUiVisible(pub bool);
 
 /// Panel content, in registration order.
 #[derive(Resource, Default)]

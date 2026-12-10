@@ -24,7 +24,7 @@ use bevy::reflect::GetTypeRegistration;
 mod panel;
 
 #[cfg(feature = "dev")]
-pub use panel::DebugPanelPlugin;
+pub use panel::{DebugPanelPlugin, DebugUiVisible};
 
 /// Starts a titled, collapsible group of fields in the debug panel. Put it on the first
 /// field of the group; the following fields join it until the next `Group`:

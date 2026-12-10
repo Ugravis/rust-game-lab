@@ -1,10 +1,16 @@
 //! Debug tooling, never part of the shipped game.
 //!
 //! - `dev`: world inspector, debug panel (see [`crate::tunables`]), physics debug render,
-//!   wireframe (panel, "Wireframe" section).
-//! - `fps`: on-screen FPS overlay, also usable in release builds to measure performance.
+//!   wireframe (panel, "Wireframe" section), physics clock (see [`physics_clock`]), and the
+//!   debug keys: `F1` UI, `F4` camera mode, `F5` reset, `F6` map, `G` physics render.
+//! - `fps`: performance overlay (see [`perf`]), also usable in release builds.
 
 use bevy::prelude::*;
+
+#[cfg(feature = "fps")]
+mod perf;
+#[cfg(feature = "dev")]
+mod physics_clock;
 
 pub struct DebugPlugin;
 
@@ -13,7 +19,7 @@ impl Plugin for DebugPlugin {
         #[cfg(feature = "dev")]
         app.add_plugins(dev::plugin);
         #[cfg(feature = "fps")]
-        app.add_plugins(bevy::dev_tools::fps_overlay::FpsOverlayPlugin::default());
+        app.add_plugins(perf::PerfOverlayPlugin);
     }
 }
 
@@ -30,8 +36,11 @@ mod dev {
     use bevy_inspector_egui::bevy_egui::{EguiPlugin, input::EguiWantsInput};
     use bevy_inspector_egui::quick::WorldInspectorPlugin;
 
+    use crate::camera::CameraMode;
     use crate::cursor_capture::PointerOverExternalUi;
-    use crate::tunables::{DebugPanelPlugin, TunablesAppExt};
+    use crate::maps::SelectedMap;
+    use crate::reset::ResetWorld;
+    use crate::tunables::{DebugPanelPlugin, DebugUiVisible, TunablesAppExt};
 
     /// Wireframes need GPU features requested when the renderer starts, so this replaces
     /// the default `RenderPlugin` (see `main`). Desktop GPUs (Metal, Vulkan, DX12) have them.
@@ -49,8 +58,9 @@ mod dev {
     pub(super) fn plugin(app: &mut App) {
         app.add_plugins((
             EguiPlugin::default(),
-            WorldInspectorPlugin::new(),
+            WorldInspectorPlugin::new().run_if(resource_equals(DebugUiVisible(true))),
             DebugPanelPlugin,
+            super::physics_clock::PhysicsClockPlugin,
             PhysicsDebugPlugin,
             WireframePlugin::default(),
         ))
@@ -61,10 +71,30 @@ mod dev {
         .add_systems(Startup, |mut store: ResMut<GizmoConfigStore>| {
             store.config_mut::<PhysicsGizmos>().0.enabled = false;
         })
-        .add_systems(Update, toggle_physics_debug)
+        .add_tunable_action("Map", "Reset world (F5)", |world| {
+            world.write_message(ResetWorld);
+        })
+        .add_systems(
+            Update,
+            (
+                toggle_debug_ui,
+                toggle_physics_debug,
+                cycle_map,
+                reset_world,
+                toggle_camera_mode,
+            ),
+        )
         // egui computes `EguiWantsInput` in `PostUpdate`; copying it in `Last` makes it
         // available to the next frame's picking (`PreUpdate`), where clicks are handled.
         .add_systems(Last, report_egui_pointer);
+    }
+
+    /// `F1`: show / hide the egui windows (world inspector, debug panel). egui costs CPU
+    /// time every frame: hide them for cleaner measurements.
+    fn toggle_debug_ui(keys: Res<ButtonInput<KeyCode>>, mut visible: ResMut<DebugUiVisible>) {
+        if keys.just_pressed(KeyCode::F1) {
+            visible.0 = !visible.0;
+        }
     }
 
     /// `G`: show / hide the physics debug render.
@@ -72,6 +102,27 @@ mod dev {
         if keys.just_pressed(KeyCode::KeyG) {
             let config = &mut store.config_mut::<PhysicsGizmos>().0;
             config.enabled = !config.enabled;
+        }
+    }
+
+    /// `F6`: next map.
+    fn cycle_map(keys: Res<ButtonInput<KeyCode>>, mut selected: ResMut<SelectedMap>) {
+        if keys.just_pressed(KeyCode::F6) {
+            selected.0 = selected.0.next();
+        }
+    }
+
+    /// `F4`: free ↔ orbit camera.
+    fn toggle_camera_mode(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<CameraMode>) {
+        if keys.just_pressed(KeyCode::F4) {
+            *mode = mode.toggled();
+        }
+    }
+
+    /// `F5`: reset the world (bodies, camera).
+    fn reset_world(keys: Res<ButtonInput<KeyCode>>, mut reset: MessageWriter<ResetWorld>) {
+        if keys.just_pressed(KeyCode::F5) {
+            reset.write(ResetWorld);
         }
     }
 

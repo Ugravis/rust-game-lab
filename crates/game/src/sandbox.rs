@@ -1,11 +1,12 @@
 //! Temporary scene setup: camera, a scale mannequin and the spawn square.
-//! The ground is the procedural terrain (see [`crate::terrain`]).
+//! The ground is the current map (see [`crate::maps`]).
 //! Replaced by real world crates as they are built.
 
 use bevy::prelude::*;
 
-use crate::camera::FreeCamera;
-use crate::terrain::SpawnPoint;
+use crate::camera::{ActiveCameraMode, CameraMode, FreeCamera, OrbitCamera};
+use crate::maps::{MapBounds, SpawnPoint};
+use crate::reset::ResetWorld;
 
 pub struct SandboxPlugin;
 
@@ -13,7 +14,15 @@ impl Plugin for SandboxPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup).add_systems(
             Update,
-            (place_camera, place_props).run_if(resource_exists_and_changed::<SpawnPoint>),
+            (
+                // New map or reset only: a regeneration must not teleport the player.
+                place_camera.run_if(
+                    resource_exists::<SpawnPoint>
+                        .and_then(resource_added::<SpawnPoint>.or_eager(on_message::<ResetWorld>)),
+                ),
+                place_props.run_if(resource_exists_and_changed::<SpawnPoint>),
+                hide_props.run_if(resource_removed::<SpawnPoint>),
+            ),
         );
     }
 }
@@ -43,7 +52,14 @@ fn setup(
     commands.spawn((
         Name::new("Camera"),
         Camera3d::default(),
+        // The default far plane (1 km) would cull parts of the map from the overview.
+        // Culling only: the depth range is infinite (reverse-Z), no precision lost.
+        Projection::Perspective(PerspectiveProjection {
+            far: 5000.0,
+            ..default()
+        }),
         FreeCamera::default(),
+        OrbitCamera::default(),
         Transform::from_xyz(0.0, 200.0, 600.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
@@ -106,20 +122,31 @@ fn spawn_mannequin(
         });
 }
 
-/// First spawn only: later regenerations must not teleport the player.
+/// Free view at eye height on the spawn. In orbit mode it is parked for later, and the
+/// overview frames the map.
 fn place_camera(
     spawn: Res<SpawnPoint>,
-    mut placed: Local<bool>,
-    camera: Single<(&mut Transform, &mut FreeCamera)>,
+    bounds: Option<Res<MapBounds>>,
+    mode: Res<ActiveCameraMode>,
+    camera: Single<(&mut Transform, &mut FreeCamera, &mut OrbitCamera)>,
 ) {
-    if *placed {
-        return;
-    }
-    *placed = true;
-    let (mut transform, mut cam) = camera.into_inner();
+    let (mut transform, mut free, mut orbit) = camera.into_inner();
     let eye = spawn.position + Vec3::Y * EYE_HEIGHT;
-    *transform = Transform::from_translation(eye).looking_to(spawn.facing, Vec3::Y);
-    cam.resync();
+    let view = Transform::from_translation(eye).looking_to(spawn.facing, Vec3::Y);
+    match mode.0 {
+        CameraMode::Free => {
+            *transform = view;
+            free.resync();
+        }
+        CameraMode::Orbit => {
+            free.parked = Some(view);
+            match bounds {
+                Some(bounds) => orbit.frame(bounds.center, bounds.radius),
+                None => orbit.orbit_around(spawn.position),
+            }
+        }
+    }
+    free.speed = FreeCamera::default().speed;
 }
 
 /// Every generation: the spawn may move.
@@ -143,6 +170,13 @@ fn place_props(
     commands.entity(entity).insert(Mesh3d(
         meshes.add(square_outline(spawn.size, OUTLINE_WIDTH)),
     ));
+}
+
+/// Between maps: no prop floats over the next map while its ground is generated.
+fn hide_props(mut props: Query<&mut Visibility, Or<(With<Mannequin>, With<SpawnOutline>)>>) {
+    for mut visibility in &mut props {
+        *visibility = Visibility::Hidden;
+    }
 }
 
 /// Flat square frame on the XZ plane, centered on the origin, facing up.

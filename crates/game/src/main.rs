@@ -5,7 +5,9 @@ mod cursor_capture;
 #[cfg(any(feature = "dev", feature = "fps"))]
 mod debug;
 mod environment;
+mod maps;
 mod physics;
+mod reset;
 mod sandbox;
 mod terrain;
 mod tunables;
@@ -29,9 +31,11 @@ fn main() -> AppExit {
 
     app.add_plugins(plugins).add_plugins((
         cursor_capture::CursorCapturePlugin,
-        camera::FreeCameraPlugin,
+        camera::CameraPlugin,
         physics::PhysicsPlugin,
+        reset::ResetPlugin,
         environment::EnvironmentPlugin,
+        maps::MapsPlugin,
         sandbox::SandboxPlugin,
         terrain::TerrainPlugin,
     ));
