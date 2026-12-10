@@ -1,13 +1,16 @@
 //! Debug tooling, never part of the shipped game.
 //!
 //! - `dev`: world inspector, debug panel (see [`crate::tunables`]), physics debug render,
-//!   wireframe (panel, "Wireframe" section).
+//!   wireframe (panel, "Wireframe" section), physics clock (see [`physics_clock`]), and the
+//!   debug keys: `F1` UI, `F4` camera mode, `F5` reset, `F6` map, `G` physics render.
 //! - `fps`: performance overlay (see [`perf`]), also usable in release builds.
 
 use bevy::prelude::*;
 
 #[cfg(feature = "fps")]
 mod perf;
+#[cfg(feature = "dev")]
+mod physics_clock;
 
 pub struct DebugPlugin;
 
@@ -37,7 +40,7 @@ mod dev {
     use crate::cursor_capture::PointerOverExternalUi;
     use crate::maps::SelectedMap;
     use crate::reset::ResetWorld;
-    use crate::tunables::{DebugPanelPlugin, TunablesAppExt};
+    use crate::tunables::{DebugPanelPlugin, DebugUiVisible, TunablesAppExt};
 
     /// Wireframes need GPU features requested when the renderer starts, so this replaces
     /// the default `RenderPlugin` (see `main`). Desktop GPUs (Metal, Vulkan, DX12) have them.
@@ -55,8 +58,9 @@ mod dev {
     pub(super) fn plugin(app: &mut App) {
         app.add_plugins((
             EguiPlugin::default(),
-            WorldInspectorPlugin::new(),
+            WorldInspectorPlugin::new().run_if(resource_equals(DebugUiVisible(true))),
             DebugPanelPlugin,
+            super::physics_clock::PhysicsClockPlugin,
             PhysicsDebugPlugin,
             WireframePlugin::default(),
         ))
@@ -73,6 +77,7 @@ mod dev {
         .add_systems(
             Update,
             (
+                toggle_debug_ui,
                 toggle_physics_debug,
                 cycle_map,
                 reset_world,
@@ -82,6 +87,14 @@ mod dev {
         // egui computes `EguiWantsInput` in `PostUpdate`; copying it in `Last` makes it
         // available to the next frame's picking (`PreUpdate`), where clicks are handled.
         .add_systems(Last, report_egui_pointer);
+    }
+
+    /// `F1`: show / hide the egui windows (world inspector, debug panel). egui costs CPU
+    /// time every frame: hide them for cleaner measurements.
+    fn toggle_debug_ui(keys: Res<ButtonInput<KeyCode>>, mut visible: ResMut<DebugUiVisible>) {
+        if keys.just_pressed(KeyCode::F1) {
+            visible.0 = !visible.0;
+        }
     }
 
     /// `G`: show / hide the physics debug render.
