@@ -14,6 +14,7 @@
 
 - Language: French for discussion, English for code/docs/commits.
 - Git: Gitflow, Conventional Commits (no AI/Claude mentions). User validates PRs.
+- PRs are merged with merge commits (no squash): keep each branch commit meaningful.
 
 ## File Inspection & Token Guardrails
 

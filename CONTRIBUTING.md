@@ -28,9 +28,10 @@ Breaking change: `feat(core)!: ...` plus a `BREAKING CHANGE:` footer.
 
 ## Pull requests
 
-- Title follows Conventional Commits (checked by CI): it becomes the commit message on squash.
-- `feature/*` and `fix/*` → `develop`: **squash merge**.
-- `release/*` and `hotfix/*` → `main`: **merge commit**, then tag `vX.Y.Z` on `main` and merge back into `develop`.
+- Title follows Conventional Commits (checked by CI): it becomes the merge commit's title.
+- Every pull request is merged with a **merge commit** (squash and rebase merges are disabled): the branch's commits are kept, so each must be a meaningful Conventional Commit.
+- `release/*` and `hotfix/*` → `main`: then tag `vX.Y.Z` on `main` and merge back into `develop`.
+- Merged branches are deleted automatically.
 - Label with one `type:` and the relevant `area:` labels.
 - Performance-sensitive changes include measurements from `cargo perf`.
 
