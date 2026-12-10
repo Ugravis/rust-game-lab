@@ -8,8 +8,9 @@ publish.workspace = true
 default = []
 # Development only, never shipped: fast rebuilds, asset hot-reload, world inspector.
 dev = ["bevy/dynamic_linking", "bevy/file_watcher", "dep:bevy-inspector-egui"]
-# On-screen FPS overlay. Usable in release builds to measure real performance.
-fps = ["bevy/bevy_dev_tools", "bevy/render_dev_tools"]
+# Performance overlay (frame stats, graph, counters, physics timings). Usable in release
+# builds to measure real performance.
+fps = ["bevy/bevy_dev_tools", "bevy/render_dev_tools", "avian3d/diagnostic_ui"]
 
 [dependencies]
 bevy = { workspace = true }

@@ -2,9 +2,12 @@
 //!
 //! - `dev`: world inspector, debug panel (see [`crate::tunables`]), physics debug render,
 //!   wireframe (panel, "Wireframe" section).
-//! - `fps`: on-screen FPS overlay, also usable in release builds to measure performance.
+//! - `fps`: performance overlay (see [`perf`]), also usable in release builds.
 
 use bevy::prelude::*;
+
+#[cfg(feature = "fps")]
+mod perf;
 
 pub struct DebugPlugin;
 
@@ -13,7 +16,7 @@ impl Plugin for DebugPlugin {
         #[cfg(feature = "dev")]
         app.add_plugins(dev::plugin);
         #[cfg(feature = "fps")]
-        app.add_plugins(bevy::dev_tools::fps_overlay::FpsOverlayPlugin::default());
+        app.add_plugins(perf::PerfOverlayPlugin);
     }
 }
 
