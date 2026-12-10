@@ -1,12 +1,14 @@
 //! Debug tooling, never part of the shipped game.
 //!
 //! - `dev`: world inspector, debug panel (see [`crate::tunables`]), physics debug render,
-//!   wireframe (panel, "Wireframe" section), physics clock (see [`physics_clock`]), and the
-//!   debug keys: `F1` UI, `F4` camera mode, `F5` reset, `F6` map, `G` physics render.
+//!   wireframe and colliders (panel, "Wireframe" and "Physics view" sections), physics clock (see [`physics_clock`]), and the
+//!   debug keys: `F1` UI, `F4` camera mode, `F5` reset, `F6` map, `F7` terrain colors, `G` physics render.
 //! - `fps`: performance overlay (see [`perf`]), also usable in release builds.
 
 use bevy::prelude::*;
 
+#[cfg(feature = "dev")]
+mod legend;
 #[cfg(feature = "fps")]
 mod perf;
 #[cfg(feature = "dev")]
@@ -40,6 +42,7 @@ mod dev {
     use crate::cursor_capture::PointerOverExternalUi;
     use crate::maps::SelectedMap;
     use crate::reset::ResetWorld;
+    use crate::terrain::TerrainView;
     use crate::tunables::{DebugPanelPlugin, DebugUiVisible, TunablesAppExt};
 
     /// Wireframes need GPU features requested when the renderer starts, so this replaces
@@ -61,16 +64,15 @@ mod dev {
             WorldInspectorPlugin::new().run_if(resource_equals(DebugUiVisible(true))),
             DebugPanelPlugin,
             super::physics_clock::PhysicsClockPlugin,
+            super::legend::LegendPlugin,
             PhysicsDebugPlugin,
             WireframePlugin::default(),
         ))
         // Bevy's own resource: `global` draws every mesh's edges, an extra pass over all
         // triangles, so off at startup.
         .register_tunable::<WireframeConfig>("Wireframe")
-        // Collider wireframes, AABBs, contacts. Off at startup: gizmos are not free.
-        .add_systems(Startup, |mut store: ResMut<GizmoConfigStore>| {
-            store.config_mut::<PhysicsGizmos>().0.enabled = false;
-        })
+        // Collider outlines (Avian's gizmos). Off at startup: gizmos are not free.
+        .register_tunable::<PhysicsView>("Physics view")
         .add_tunable_action("Map", "Reset world (F5)", |world| {
             world.write_message(ResetWorld);
         })
@@ -79,6 +81,8 @@ mod dev {
             (
                 toggle_debug_ui,
                 toggle_physics_debug,
+                cycle_color_mode,
+                apply_physics_view.run_if(resource_changed::<PhysicsView>),
                 cycle_map,
                 reset_world,
                 toggle_camera_mode,
@@ -97,11 +101,30 @@ mod dev {
         }
     }
 
-    /// `G`: show / hide the physics debug render.
-    fn toggle_physics_debug(keys: Res<ButtonInput<KeyCode>>, mut store: ResMut<GizmoConfigStore>) {
+    /// What the debug render shows. The panel and the `G` key both edit it.
+    #[derive(Resource, Reflect, Default)]
+    #[reflect(Resource)]
+    struct PhysicsView {
+        /// Collider outlines. Heavy on a large heightfield (one line per cell edge).
+        show_colliders: bool,
+    }
+
+    /// `G`: show / hide the colliders.
+    fn toggle_physics_debug(keys: Res<ButtonInput<KeyCode>>, mut view: ResMut<PhysicsView>) {
         if keys.just_pressed(KeyCode::KeyG) {
-            let config = &mut store.config_mut::<PhysicsGizmos>().0;
-            config.enabled = !config.enabled;
+            view.show_colliders = !view.show_colliders;
+        }
+    }
+
+    /// Also runs on the first frame (a new resource counts as changed): sets the startup state.
+    fn apply_physics_view(view: Res<PhysicsView>, mut store: ResMut<GizmoConfigStore>) {
+        store.config_mut::<PhysicsGizmos>().0.enabled = view.show_colliders;
+    }
+
+    /// `F7`: next terrain color mode.
+    fn cycle_color_mode(keys: Res<ButtonInput<KeyCode>>, mut view: ResMut<TerrainView>) {
+        if keys.just_pressed(KeyCode::F7) {
+            view.color_mode = view.color_mode.next();
         }
     }
 
