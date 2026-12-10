@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(notes.md)", 
+      "Read(notes/**)",
+      "Read(.claude/hooks/**)"
+    ]
+  },
+  "model": "sonnet",
+  "includeCoAuthoredBy": false
+}
