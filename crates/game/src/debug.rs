@@ -1,6 +1,7 @@
 //! Debug tooling, never part of the shipped game.
 //!
-//! - `dev`: world inspector, debug panel (see [`crate::tunables`]), physics debug render,
+//! - `dev`: world inspector, shortcuts window (see [`shortcuts`]), debug panel (see
+//!   [`crate::tunables`]), physics debug render,
 //!   wireframe and colliders (panel, "Wireframe" and "Physics view" sections), physics clock (see [`physics_clock`]), and the
 //!   debug keys: `F1` UI, `F4` camera mode, `F5` reset, `F6` map, `F7` terrain colors, `G` physics render.
 //! - `fps`: performance overlay (see [`perf`]), also usable in release builds.
@@ -13,6 +14,8 @@ mod legend;
 mod perf;
 #[cfg(feature = "dev")]
 mod physics_clock;
+#[cfg(feature = "dev")]
+mod shortcuts;
 #[cfg(feature = "dev")]
 mod world_inspector;
 
@@ -63,6 +66,7 @@ mod dev {
         app.add_plugins((
             EguiPlugin::default(),
             super::world_inspector::WorldInspectorPlugin,
+            super::shortcuts::ShortcutsPlugin,
             DebugPanelPlugin,
             super::physics_clock::PhysicsClockPlugin,
             super::legend::LegendPlugin,
@@ -94,7 +98,7 @@ mod dev {
         .add_systems(Last, report_egui_pointer);
     }
 
-    /// `F1`: show / hide the egui windows (world inspector, debug panel, legend).
+    /// `F1`: show / hide the egui windows (world inspector, shortcuts, debug panel, legend).
     /// egui costs CPU time every frame: hide them for cleaner measurements.
     fn toggle_debug_ui(keys: Res<ButtonInput<KeyCode>>, mut visible: ResMut<DebugUiVisible>) {
         if keys.just_pressed(KeyCode::F1) {
