@@ -35,6 +35,7 @@ mod dev {
 
     use crate::cursor_capture::PointerOverExternalUi;
     use crate::maps::SelectedMap;
+    use crate::reset::ResetWorld;
     use crate::tunables::{DebugPanelPlugin, TunablesAppExt};
 
     /// Wireframes need GPU features requested when the renderer starts, so this replaces
@@ -65,7 +66,10 @@ mod dev {
         .add_systems(Startup, |mut store: ResMut<GizmoConfigStore>| {
             store.config_mut::<PhysicsGizmos>().0.enabled = false;
         })
-        .add_systems(Update, (toggle_physics_debug, cycle_map))
+        .add_tunable_action("Map", "Reset world (F5)", |world| {
+            world.write_message(ResetWorld);
+        })
+        .add_systems(Update, (toggle_physics_debug, cycle_map, reset_world))
         // egui computes `EguiWantsInput` in `PostUpdate`; copying it in `Last` makes it
         // available to the next frame's picking (`PreUpdate`), where clicks are handled.
         .add_systems(Last, report_egui_pointer);
@@ -83,6 +87,13 @@ mod dev {
     fn cycle_map(keys: Res<ButtonInput<KeyCode>>, mut selected: ResMut<SelectedMap>) {
         if keys.just_pressed(KeyCode::F6) {
             selected.0 = selected.0.next();
+        }
+    }
+
+    /// `F5`: reset the world (bodies, camera).
+    fn reset_world(keys: Res<ButtonInput<KeyCode>>, mut reset: MessageWriter<ResetWorld>) {
+        if keys.just_pressed(KeyCode::F5) {
+            reset.write(ResetWorld);
         }
     }
 

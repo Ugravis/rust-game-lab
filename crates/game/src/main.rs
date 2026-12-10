@@ -7,6 +7,7 @@ mod debug;
 mod environment;
 mod maps;
 mod physics;
+mod reset;
 mod sandbox;
 mod terrain;
 mod tunables;
@@ -32,6 +33,7 @@ fn main() -> AppExit {
         cursor_capture::CursorCapturePlugin,
         camera::FreeCameraPlugin,
         physics::PhysicsPlugin,
+        reset::ResetPlugin,
         environment::EnvironmentPlugin,
         maps::MapsPlugin,
         sandbox::SandboxPlugin,

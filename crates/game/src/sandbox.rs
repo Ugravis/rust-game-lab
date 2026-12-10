@@ -6,6 +6,7 @@ use bevy::prelude::*;
 
 use crate::camera::FreeCamera;
 use crate::maps::SpawnPoint;
+use crate::reset::ResetWorld;
 
 pub struct SandboxPlugin;
 
@@ -14,8 +15,11 @@ impl Plugin for SandboxPlugin {
         app.add_systems(Startup, setup).add_systems(
             Update,
             (
-                // New map only: a regeneration must not teleport the player.
-                place_camera.run_if(resource_added::<SpawnPoint>),
+                // New map or reset only: a regeneration must not teleport the player.
+                place_camera.run_if(
+                    resource_exists::<SpawnPoint>
+                        .and_then(resource_added::<SpawnPoint>.or_eager(on_message::<ResetWorld>)),
+                ),
                 place_props.run_if(resource_exists_and_changed::<SpawnPoint>),
                 hide_props.run_if(resource_removed::<SpawnPoint>),
             ),
@@ -116,6 +120,7 @@ fn place_camera(spawn: Res<SpawnPoint>, camera: Single<(&mut Transform, &mut Fre
     let eye = spawn.position + Vec3::Y * EYE_HEIGHT;
     *transform = Transform::from_translation(eye).looking_to(spawn.facing, Vec3::Y);
     cam.resync();
+    cam.speed = FreeCamera::default().speed;
 }
 
 /// Every generation: the spawn may move.
