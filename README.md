@@ -14,7 +14,7 @@ Status: ✅ in use · 🗓️ planned (added when a feature needs it)
 | Language | [Rust](https://www.rust-lang.org) 1.100, edition 2024, pinned in `rust-toolchain.toml` | ✅ |
 | Engine | [Bevy](https://bevyengine.org) 0.20: ECS, renderer, windowing ([winit](https://github.com/rust-windowing/winit)), GPU abstraction ([wgpu](https://wgpu.rs): Metal / Vulkan / DX12) | ✅ |
 | Dev tools | [bevy-inspector-egui](https://github.com/jakobhellermann/bevy-inspector-egui) (world inspector), Bevy FPS overlay | ✅ |
-| Physics | [Avian 3D](https://github.com/avianphysics/avian): rigid bodies, colliders, raycast vehicle suspension. Fallback: [bevy_rapier3d](https://github.com/dimforge/bevy_rapier) | 🗓️ |
+| Physics | [Avian 3D](https://github.com/avianphysics/avian): rigid bodies, colliders, raycast vehicle suspension. Fallback: [bevy_rapier3d](https://github.com/dimforge/bevy_rapier) | ✅ |
 | Input | [bevy_enhanced_input](https://github.com/simgine/bevy_enhanced_input): actions and contexts, keyboard/mouse/gamepad | 🗓️ |
 | In-game UI | `bevy_ui` (built in): flexbox/grid layout, ECS-based | 🗓️ |
 | Tool UI | [bevy_egui](https://github.com/vladbat00/bevy_egui): immediate-mode panels for editor tools | 🗓️ |
@@ -50,18 +50,19 @@ The first build compiles Bevy and takes several minutes; later builds take secon
 | Input | Action |
 |---|---|
 | Mouse | Look around (cursor captured at startup) |
-| `ZQSD` (AZERTY) / `WASD` (QWERTY) / arrows | Move |
+| `ZQSD` (AZERTY) / `WASD` (QWERTY) / arrows | Move horizontally (the view's pitch is ignored) |
 | `Space` / `C` | Up / down |
-| `Shift` | Speed boost |
-| Mouse wheel | Base speed |
+| `Shift` | Speed boost (×5) |
+| Mouse wheel | Base speed (default 6 m/s) |
 | `Esc` | Release the cursor |
 | Left click on the scene | Capture the cursor again |
+| `G` | Toggle physics debug render (`dev` only) |
 
 ### Cargo features (`crates/game`)
 
 | Feature | Content | Shipped |
 |---|---|---|
-| `dev` | Dynamic linking, asset hot-reload, world inspector | Never |
+| `dev` | Dynamic linking, asset hot-reload, world inspector, debug panel (live tunables, terrain settings), physics debug render, wireframe | Never |
 | `fps` | On-screen FPS overlay | No |
 
 ## Project structure

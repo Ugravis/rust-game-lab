@@ -7,7 +7,8 @@
 //! Only active while the cursor is captured (see [`crate::cursor_capture`]).
 //! Controls (key codes are *physical* positions, so WASD on QWERTY = ZQSD on AZERTY):
 //! - Mouse: look around.
-//! - ZQSD / arrows: move. Space: up. C: down. Shift: speed boost. Mouse wheel: base speed.
+//! - ZQSD / arrows: move horizontally (the view's pitch is ignored). Space: up. C: down.
+//!   Shift: speed boost. Mouse wheel: base speed.
 
 use std::f32::consts::FRAC_PI_2;
 
@@ -49,8 +50,10 @@ pub struct FreeCamera {
 impl Default for FreeCamera {
     fn default() -> Self {
         Self {
-            speed: 8.0,
-            boost: 4.0,
+            // Fast run (22 km/h): the map in 100 s. Boost: 30 m/s, the map in 20 s.
+            // The wheel scales the base speed.
+            speed: 12.0,
+            boost: 5.0,
             sensitivity: 0.003,
             yaw: 0.0,
             pitch: 0.0,
@@ -60,6 +63,14 @@ impl Default for FreeCamera {
 }
 
 /// Pitch limit just below 90° to avoid flipping over the vertical axis.
+impl FreeCamera {
+    /// Call after rotating the camera's Transform from outside: yaw and pitch are re-read
+    /// from it, otherwise the next mouse move would snap back to the old orientation.
+    pub fn resync(&mut self) {
+        self.initialized = false;
+    }
+}
+
 const PITCH_LIMIT: f32 = FRAC_PI_2 - 0.01;
 
 fn look(motion: Res<AccumulatedMouseMotion>, mut query: Query<(&mut Transform, &mut FreeCamera)>) {
@@ -140,8 +151,12 @@ fn fly(
         } else {
             cam.speed
         };
-        // Horizontal axes follow the camera; vertical uses world Y (more intuitive than local up).
-        let dir = transform.forward() * input.z + transform.right() * input.x + Vec3::Y * input.y;
+        // Mouse look only steers horizontally: forward is the view direction flattened, so
+        // looking down does not dig into the ground. Only Space / C change altitude.
+        // No roll: `right` is always horizontal, and up × right is the flat forward.
+        let right = *transform.right();
+        let forward = Vec3::Y.cross(right);
+        let dir = forward * input.z + right * input.x + Vec3::Y * input.y;
         // Here `delta_secs()` IS needed: speed is m/s, so distance = speed × elapsed time.
         transform.translation += dir * speed * time.delta_secs();
     }

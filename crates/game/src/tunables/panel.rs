@@ -1,0 +1,268 @@
+//! Debug panel window: one collapsible section per tunable, one row per field.
+//!
+//! Rows are laid out here (label, widget, reset button), but each widget comes from
+//! bevy-inspector-egui's reflection UI, so field types and `InspectorOptions` ranges
+//! are handled for free.
+
+use std::any::{Any, TypeId};
+use std::ops::Range;
+
+use bevy::prelude::*;
+use bevy::reflect::{PartialReflect, ReflectMut, ReflectRef, TypeRegistry};
+use bevy_inspector_egui::bevy_egui::{EguiContext, EguiPrimaryContextPass, PrimaryEguiContext};
+use bevy_inspector_egui::egui;
+use bevy_inspector_egui::inspector_options::{InspectorOptions, ReflectInspectorOptions, Target};
+use bevy_inspector_egui::reflect_inspector::{Context, InspectorUi};
+
+use super::{Group, Tunable};
+
+/// Default width; the window is resizable.
+const PANEL_WIDTH: f32 = 340.0;
+/// Gap between the panel and the screen edges, at startup.
+const MARGIN: f32 = 8.0;
+
+pub struct DebugPanelPlugin;
+
+impl Plugin for DebugPanelPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Sections>()
+            .add_systems(EguiPrimaryContextPass, draw_panel);
+    }
+}
+
+/// Panel content, in registration order.
+#[derive(Resource, Default)]
+pub(super) struct Sections {
+    pub(super) sections: Vec<Section>,
+    pub(super) actions: Vec<Action>,
+}
+
+/// A button drawn at the top of the sections sharing its category.
+pub(super) struct Action {
+    pub(super) category: &'static str,
+    pub(super) label: &'static str,
+    pub(super) run: fn(&mut World),
+}
+
+/// One tunable resource. Plain fn pointers, monomorphized per type at registration:
+/// the panel itself never needs to know the concrete types.
+pub(super) struct Section {
+    category: &'static str,
+    ui: fn(&mut World, &mut egui::Ui, &TypeRegistry),
+    reset: fn(&mut World),
+}
+
+impl Section {
+    pub(super) fn new<T: Tunable>(category: &'static str) -> Self {
+        Self {
+            category,
+            ui: section_ui::<T>,
+            reset: |world| *world.resource_mut::<T>() = T::default(),
+        }
+    }
+}
+
+/// Exclusive system: editing arbitrary resources needs `&mut World`.
+/// Only runs in `dev` builds; the cost is a handful of egui widgets per frame.
+fn draw_panel(world: &mut World) {
+    let Ok(ctx) = world
+        .query_filtered::<&mut EguiContext, With<PrimaryEguiContext>>()
+        .single(world)
+    else {
+        return;
+    };
+    // Cheap handle clone (Arc): releases the borrow on `world`.
+    let mut ctx = ctx.clone();
+    let registry = world.resource::<AppTypeRegistry>().0.clone();
+    let registry = registry.read();
+
+    // Taken out of the world while drawing, so each section can borrow `world` mutably.
+    world.resource_scope(|world, sections: Mut<Sections>| {
+        let ctx = ctx.get_mut();
+        let screen = ctx.content_rect();
+        // Like the world inspector: movable, resizable, collapsible from its title bar.
+        // Defaults only apply on the first frame: afterwards egui keeps the user's layout.
+        egui::Window::new("Debug panel")
+            .pivot(egui::Align2::RIGHT_TOP)
+            .default_pos(screen.right_top() + egui::vec2(-MARGIN, MARGIN))
+            .default_size([PANEL_WIDTH, screen.height() - 2.0 * MARGIN])
+            .resizable(true)
+            // Scrolls whenever the content is taller than the window.
+            .vscroll(true)
+            .show(ctx, |ui| {
+                if ui.button("Reset all").clicked() {
+                    for section in &sections.sections {
+                        (section.reset)(world);
+                    }
+                }
+                for section in &sections.sections {
+                    egui::CollapsingHeader::new(egui::RichText::new(section.category).strong())
+                        .default_open(true)
+                        .show(ui, |ui| {
+                            let actions = sections
+                                .actions
+                                .iter()
+                                .filter(|action| action.category == section.category);
+                            // Skipped when empty: an empty row still takes spacing.
+                            if actions.clone().next().is_some() {
+                                ui.horizontal_wrapped(|ui| {
+                                    for action in actions {
+                                        if ui.button(action.label).clicked() {
+                                            (action.run)(world);
+                                        }
+                                    }
+                                });
+                            }
+                            (section.ui)(world, ui, &registry);
+                        });
+                }
+            });
+    });
+}
+
+/// Draws `T` as a grid: one row per field (tuple structs and plain values: a single row).
+fn section_ui<T: Tunable>(world: &mut World, ui: &mut egui::Ui, registry: &TypeRegistry) {
+    let defaults = T::default();
+    let options = registry
+        .get_type_data::<ReflectInspectorOptions>(TypeId::of::<T>())
+        .map(|data| &data.0);
+    // No world access: tunables are plain values, not entities or asset handles.
+    let mut cx = Context::default();
+    let mut env = InspectorUi::for_bevy(registry, &mut cx);
+    let mut value = world.resource_mut::<T>();
+    let id = egui::Id::new(TypeId::of::<T>());
+
+    // Bypass: only flag the resource as changed if a widget actually edited it, so
+    // systems using `resource_changed` do not rerun every frame while the panel is open.
+    let mut changed = false;
+    let target = value.bypass_change_detection();
+    // Shape read from the defaults: same type as `target`, so the `let else` never fails.
+    match defaults.reflect_ref() {
+        ReflectRef::Struct(default_fields) => {
+            let ReflectMut::Struct(fields) = target.reflect_mut() else {
+                return;
+            };
+            for (g, (group, range)) in field_groups::<T>(registry, fields.field_len())
+                .into_iter()
+                .enumerate()
+            {
+                let rows = |ui: &mut egui::Ui| {
+                    egui::Grid::new(id.with(("grid", g)))
+                        .num_columns(3)
+                        .show(ui, |ui| {
+                            for i in range {
+                                let name = fields.name_at(i).unwrap_or("?").to_owned();
+                                changed |= row(
+                                    ui,
+                                    &mut env,
+                                    &name,
+                                    fields.field_at_mut(i).unwrap(),
+                                    default_fields.field_at(i).unwrap(),
+                                    id.with(i),
+                                    field_options(options, i),
+                                );
+                            }
+                        });
+                };
+                match group {
+                    Some(name) => {
+                        egui::CollapsingHeader::new(name)
+                            .id_salt(id.with(("group", g)))
+                            .default_open(true)
+                            .show(ui, rows);
+                    }
+                    None => rows(ui),
+                }
+            }
+        }
+        // Newtypes like Avian's `Gravity(Vec3)`: the category title already names it.
+        ReflectRef::TupleStruct(default_fields) if default_fields.field_len() == 1 => {
+            let ReflectMut::TupleStruct(fields) = target.reflect_mut() else {
+                return;
+            };
+            egui::Grid::new(id).num_columns(3).show(ui, |ui| {
+                changed |= row(
+                    ui,
+                    &mut env,
+                    "value",
+                    fields.field_mut(0).unwrap(),
+                    default_fields.field(0).unwrap(),
+                    id,
+                    field_options(options, 0),
+                );
+            });
+        }
+        _ => {
+            egui::Grid::new(id).num_columns(3).show(ui, |ui| {
+                changed |= row(
+                    ui,
+                    &mut env,
+                    "value",
+                    target.as_partial_reflect_mut(),
+                    defaults.as_partial_reflect(),
+                    id,
+                    &(),
+                );
+            });
+        }
+    }
+    if changed {
+        value.set_changed();
+    }
+}
+
+/// Label, widget, reset button. The reset button is greyed out while the value is the default.
+fn row(
+    ui: &mut egui::Ui,
+    env: &mut InspectorUi,
+    label: &str,
+    value: &mut dyn PartialReflect,
+    default: &dyn PartialReflect,
+    id: egui::Id,
+    options: &dyn Any,
+) -> bool {
+    ui.label(label);
+    let mut changed = env.ui_for_reflect_with_options(value, ui, id, options);
+    let is_default = value.reflect_partial_eq(default).unwrap_or(false);
+    if ui
+        .add_enabled(!is_default, egui::Button::new("↺").small())
+        .on_hover_text("Reset to default")
+        .clicked()
+    {
+        value.apply(default);
+        changed = true;
+    }
+    ui.end_row();
+    changed
+}
+
+/// Per-field `InspectorOptions` (slider ranges...), or `()` for the widget's defaults.
+fn field_options(options: Option<&InspectorOptions>, field: usize) -> &dyn Any {
+    options
+        .and_then(|options| options.get(Target::Field(field)))
+        .unwrap_or(&())
+}
+
+/// Splits a struct's fields into consecutive groups: a field marked with
+/// `#[reflect(@Group("..."))]` starts a group, the following unmarked fields join it.
+/// Fields before the first mark form an untitled group.
+fn field_groups<T: Tunable>(
+    registry: &TypeRegistry,
+    field_count: usize,
+) -> Vec<(Option<&'static str>, Range<usize>)> {
+    let info = registry
+        .get(TypeId::of::<T>())
+        .and_then(|registration| registration.type_info().as_struct().ok());
+    let mut groups: Vec<(Option<&'static str>, Range<usize>)> = Vec::new();
+    for i in 0..field_count {
+        let mark = info
+            .and_then(|info| info.field_at(i))
+            .and_then(|field| field.get_attribute::<Group>())
+            .map(|group| group.0);
+        match groups.last_mut() {
+            Some(last) if mark.is_none() => last.1.end = i + 1,
+            _ => groups.push((mark, i..i + 1)),
+        }
+    }
+    groups
+}

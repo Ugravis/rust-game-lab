@@ -6,10 +6,6 @@
 
 -
 
-## Performance
-
-<!-- For runtime changes: FPS / frame time before and after, measured with `cargo perf`. Otherwise: "N/A". -->
-
 ## How to test
 
 ```sh
