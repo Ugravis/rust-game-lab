@@ -18,6 +18,7 @@ impl Plugin for PhysicsClockPlugin {
     fn build(&self, app: &mut App) {
         app.register_tunable::<PhysicsClock>("Physics clock")
             .add_tunable_action("Physics clock", "Step (F8)", request_step)
+            .expand_tunable_category("Physics clock")
             .init_resource::<Stepping>()
             .add_systems(
                 Update,

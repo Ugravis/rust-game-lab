@@ -1,6 +1,7 @@
 //! Debug tooling, never part of the shipped game.
 //!
-//! - `dev`: world inspector, debug panel (see [`crate::tunables`]), physics debug render,
+//! - `dev`: world inspector, shortcuts window (see [`shortcuts`]), UI zoom (see
+//!   [`ui_zoom`]), debug panel (see [`crate::tunables`]), physics debug render,
 //!   wireframe and colliders (panel, "Wireframe" and "Physics view" sections), physics clock (see [`physics_clock`]), and the
 //!   debug keys: `F1` UI, `F4` camera mode, `F5` reset, `F6` map, `F7` terrain colors, `G` physics render.
 //! - `fps`: performance overlay (see [`perf`]), also usable in release builds.
@@ -13,6 +14,12 @@ mod legend;
 mod perf;
 #[cfg(feature = "dev")]
 mod physics_clock;
+#[cfg(feature = "dev")]
+mod shortcuts;
+#[cfg(feature = "dev")]
+mod ui_zoom;
+#[cfg(feature = "dev")]
+mod world_inspector;
 
 pub struct DebugPlugin;
 
@@ -36,7 +43,6 @@ mod dev {
     use bevy::render::RenderPlugin;
     use bevy::render::settings::{WgpuFeatures, WgpuSettings};
     use bevy_inspector_egui::bevy_egui::{EguiPlugin, input::EguiWantsInput};
-    use bevy_inspector_egui::quick::WorldInspectorPlugin;
 
     use crate::camera::CameraMode;
     use crate::cursor_capture::PointerOverExternalUi;
@@ -61,7 +67,9 @@ mod dev {
     pub(super) fn plugin(app: &mut App) {
         app.add_plugins((
             EguiPlugin::default(),
-            WorldInspectorPlugin::new().run_if(resource_equals(DebugUiVisible(true))),
+            super::world_inspector::WorldInspectorPlugin,
+            super::shortcuts::ShortcutsPlugin,
+            super::ui_zoom::UiZoomPlugin,
             DebugPanelPlugin,
             super::physics_clock::PhysicsClockPlugin,
             super::legend::LegendPlugin,
@@ -93,8 +101,8 @@ mod dev {
         .add_systems(Last, report_egui_pointer);
     }
 
-    /// `F1`: show / hide the egui windows (world inspector, debug panel). egui costs CPU
-    /// time every frame: hide them for cleaner measurements.
+    /// `F1`: show / hide the egui windows (world inspector, shortcuts, debug panel, legend).
+    /// egui costs CPU time every frame: hide them for cleaner measurements.
     fn toggle_debug_ui(keys: Res<ButtonInput<KeyCode>>, mut visible: ResMut<DebugUiVisible>) {
         if keys.just_pressed(KeyCode::F1) {
             visible.0 = !visible.0;

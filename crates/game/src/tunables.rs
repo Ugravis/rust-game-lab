@@ -24,7 +24,7 @@ use bevy::reflect::GetTypeRegistration;
 mod panel;
 
 #[cfg(feature = "dev")]
-pub use panel::{DebugPanelPlugin, DebugUiVisible};
+pub use panel::{DebugPanelPlugin, DebugPanelSystems, DebugUiVisible};
 
 /// Starts a titled, collapsible group of fields in the debug panel. Put it on the first
 /// field of the group; the following fields join it until the next `Group`:
@@ -58,6 +58,10 @@ pub trait TunablesAppExt {
         label: &'static str,
         action: fn(&mut World),
     ) -> &mut Self;
+
+    /// Shows `category`'s section unfolded at startup. Sections start folded: only the
+    /// ones worth watching all the time should call this.
+    fn expand_tunable_category(&mut self, category: &'static str) -> &mut Self;
 }
 
 impl TunablesAppExt for App {
@@ -93,6 +97,17 @@ impl TunablesAppExt for App {
             });
         #[cfg(not(feature = "dev"))]
         let _ = (category, label, action);
+        self
+    }
+
+    fn expand_tunable_category(&mut self, category: &'static str) -> &mut Self {
+        #[cfg(feature = "dev")]
+        self.world_mut()
+            .get_resource_or_init::<panel::Sections>()
+            .expanded
+            .push(category);
+        #[cfg(not(feature = "dev"))]
+        let _ = category;
         self
     }
 }

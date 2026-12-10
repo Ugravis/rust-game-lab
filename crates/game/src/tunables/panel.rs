@@ -15,11 +15,12 @@ use bevy_inspector_egui::inspector_options::{InspectorOptions, ReflectInspectorO
 use bevy_inspector_egui::reflect_inspector::{Context, InspectorUi};
 
 use super::{Group, Tunable};
+use crate::egui_anchor::anchored;
 
 /// Default width; the window is resizable.
 const PANEL_WIDTH: f32 = 340.0;
-/// Gap between the panel and the screen edges, at startup.
-const MARGIN: f32 = 8.0;
+/// Default height, as a share of the screen: leaves room for windows stacked above it.
+const START_HEIGHT_RATIO: f32 = 0.7;
 
 pub struct DebugPanelPlugin;
 
@@ -29,10 +30,17 @@ impl Plugin for DebugPanelPlugin {
             .insert_resource(DebugUiVisible(true))
             .add_systems(
                 EguiPrimaryContextPass,
-                draw_panel.run_if(resource_equals(DebugUiVisible(true))),
+                draw_panel
+                    .in_set(DebugPanelSystems)
+                    .run_if(resource_equals(DebugUiVisible(true))),
             );
     }
 }
+
+/// The panel's drawing, in `EguiPrimaryContextPass`. Windows anchored to the same corner
+/// stack in drawing order: order against this set to sit above the panel.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct DebugPanelSystems;
 
 /// Whether debug windows (this panel, and any other that follows it) are drawn. Hidden,
 /// they cost nothing: their systems are skipped.
@@ -44,6 +52,8 @@ pub struct DebugUiVisible(pub bool);
 pub(super) struct Sections {
     pub(super) sections: Vec<Section>,
     pub(super) actions: Vec<Action>,
+    /// Categories unfolded at startup (see `expand_tunable_category`).
+    pub(super) expanded: Vec<&'static str>,
 }
 
 /// A button drawn at the top of the sections sharing its category.
@@ -89,43 +99,49 @@ fn draw_panel(world: &mut World) {
     world.resource_scope(|world, sections: Mut<Sections>| {
         let ctx = ctx.get_mut();
         let screen = ctx.content_rect();
-        // Like the world inspector: movable, resizable, collapsible from its title bar.
-        // Defaults only apply on the first frame: afterwards egui keeps the user's layout.
-        egui::Window::new("Debug panel")
-            .pivot(egui::Align2::RIGHT_TOP)
-            .default_pos(screen.right_top() + egui::vec2(-MARGIN, MARGIN))
-            .default_size([PANEL_WIDTH, screen.height() - 2.0 * MARGIN])
+        // Like the world inspector: movable, resizable, collapsible from its title bar, and
+        // folded at startup. Defaults only apply on the first frame: afterwards egui keeps
+        // the user's layout, and the anchor keeps it at its corner on resize.
+        let window = egui::Window::new("Debug panel")
+            .default_open(false)
+            .default_size([PANEL_WIDTH, screen.height() * START_HEIGHT_RATIO])
             .resizable(true)
             // Scrolls whenever the content is taller than the window.
-            .vscroll(true)
-            .show(ctx, |ui| {
-                if ui.button("Reset all").clicked() {
-                    for section in &sections.sections {
-                        (section.reset)(world);
-                    }
-                }
+            .vscroll(true);
+        anchored(
+            ctx,
+            window,
+            egui::Id::new("Debug panel"),
+            egui::Align2::RIGHT_TOP,
+        )
+        .show(ctx, |ui| {
+            if ui.button("Reset all").clicked() {
                 for section in &sections.sections {
-                    egui::CollapsingHeader::new(egui::RichText::new(section.category).strong())
-                        .default_open(true)
-                        .show(ui, |ui| {
-                            let actions = sections
-                                .actions
-                                .iter()
-                                .filter(|action| action.category == section.category);
-                            // Skipped when empty: an empty row still takes spacing.
-                            if actions.clone().next().is_some() {
-                                ui.horizontal_wrapped(|ui| {
-                                    for action in actions {
-                                        if ui.button(action.label).clicked() {
-                                            (action.run)(world);
-                                        }
-                                    }
-                                });
-                            }
-                            (section.ui)(world, ui, &registry);
-                        });
+                    (section.reset)(world);
                 }
-            });
+            }
+            for section in &sections.sections {
+                egui::CollapsingHeader::new(egui::RichText::new(section.category).strong())
+                    .default_open(sections.expanded.contains(&section.category))
+                    .show(ui, |ui| {
+                        let actions = sections
+                            .actions
+                            .iter()
+                            .filter(|action| action.category == section.category);
+                        // Skipped when empty: an empty row still takes spacing.
+                        if actions.clone().next().is_some() {
+                            ui.horizontal_wrapped(|ui| {
+                                for action in actions {
+                                    if ui.button(action.label).clicked() {
+                                        (action.run)(world);
+                                    }
+                                }
+                            });
+                        }
+                        (section.ui)(world, ui, &registry);
+                    });
+            }
+        });
     });
 }
 
