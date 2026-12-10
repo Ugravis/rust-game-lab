@@ -7,6 +7,7 @@ mod debug;
 mod environment;
 mod physics;
 mod sandbox;
+mod terrain;
 mod tunables;
 
 use bevy::prelude::*;
@@ -32,6 +33,7 @@ fn main() -> AppExit {
         physics::PhysicsPlugin,
         environment::EnvironmentPlugin,
         sandbox::SandboxPlugin,
+        terrain::TerrainPlugin,
     ));
 
     #[cfg(any(feature = "dev", feature = "fps"))]

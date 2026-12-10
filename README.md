@@ -50,10 +50,10 @@ The first build compiles Bevy and takes several minutes; later builds take secon
 | Input | Action |
 |---|---|
 | Mouse | Look around (cursor captured at startup) |
-| `ZQSD` (AZERTY) / `WASD` (QWERTY) / arrows | Move |
+| `ZQSD` (AZERTY) / `WASD` (QWERTY) / arrows | Move horizontally (the view's pitch is ignored) |
 | `Space` / `C` | Up / down |
-| `Shift` | Speed boost |
-| Mouse wheel | Base speed |
+| `Shift` | Speed boost (×5) |
+| Mouse wheel | Base speed (default 6 m/s) |
 | `Esc` | Release the cursor |
 | Left click on the scene | Capture the cursor again |
 | `G` | Toggle physics debug render (`dev` only) |
@@ -62,7 +62,7 @@ The first build compiles Bevy and takes several minutes; later builds take secon
 
 | Feature | Content | Shipped |
 |---|---|---|
-| `dev` | Dynamic linking, asset hot-reload, world inspector, debug panel (live tunables), physics debug render, wireframe | Never |
+| `dev` | Dynamic linking, asset hot-reload, world inspector, debug panel (live tunables, terrain settings), physics debug render, wireframe | Never |
 | `fps` | On-screen FPS overlay | No |
 
 ## Project structure

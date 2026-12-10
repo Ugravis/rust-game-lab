@@ -1,40 +1,175 @@
-//! Temporary test scene: ground, camera, a reference cube (light: see `environment`).
+//! Temporary scene setup: camera, a scale mannequin and the spawn square.
+//! The ground is the procedural terrain (see [`crate::terrain`]).
 //! Replaced by real world crates as they are built.
 
 use bevy::prelude::*;
 
 use crate::camera::FreeCamera;
+use crate::terrain::SpawnPoint;
 
 pub struct SandboxPlugin;
 
 impl Plugin for SandboxPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, setup);
+        app.add_systems(Startup, setup).add_systems(
+            Update,
+            (place_camera, place_props).run_if(resource_exists_and_changed::<SpawnPoint>),
+        );
     }
 }
+
+/// Eye height of a standing adult, in meters.
+const EYE_HEIGHT: f32 = 1.7;
+/// Mannequin distance in front of the spawn, in meters: inside the square, in view.
+const MANNEQUIN_DISTANCE: f32 = 3.0;
+/// Width of the spawn square's outline, in meters.
+const OUTLINE_WIDTH: f32 = 0.15;
+/// Lift above the ground: avoids z-fighting with the (flat) spawn plateau.
+const OUTLINE_LIFT: f32 = 0.03;
+/// Opacity of the spawn square's outline: 0 invisible, 1 opaque white.
+const OUTLINE_OPACITY: f32 = 0.75;
+#[derive(Component)]
+struct Mannequin;
+
+#[derive(Component)]
+struct SpawnOutline;
 
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    commands.spawn((
-        Name::new("Ground"),
-        Mesh3d(meshes.add(Plane3d::default().mesh().size(50.0, 50.0))),
-        MeshMaterial3d(materials.add(Color::srgb(0.35, 0.45, 0.3))),
-    ));
-
-    commands.spawn((
-        Name::new("Cube"),
-        Mesh3d(meshes.add(Cuboid::new(1.0, 1.0, 1.0))),
-        MeshMaterial3d(materials.add(Color::srgb(0.8, 0.55, 0.3))),
-        Transform::from_xyz(0.0, 0.5, 0.0),
-    ));
-
+    // Overview until the terrain lands, then moved onto the spawn (`place_camera`).
     commands.spawn((
         Name::new("Camera"),
         Camera3d::default(),
         FreeCamera::default(),
-        Transform::from_xyz(-6.0, 4.0, 8.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_xyz(0.0, 200.0, 600.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
+
+    spawn_mannequin(&mut commands, &mut meshes, &mut materials);
+
+    commands.spawn((
+        Name::new("Spawn outline"),
+        SpawnOutline,
+        MeshMaterial3d(materials.add(StandardMaterial {
+            base_color: Color::srgba(1.0, 1.0, 1.0, OUTLINE_OPACITY),
+            alpha_mode: AlphaMode::Blend,
+            unlit: true,
+            ..default()
+        })),
+        Transform::default(),
+        Visibility::Hidden,
+    ));
+}
+
+/// Blocky 1.80 m figure, feet at the origin: legs, torso, arms, neck, round head.
+fn spawn_mannequin(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    materials: &mut Assets<StandardMaterial>,
+) {
+    let skin = materials.add(Color::srgb(0.55, 0.15, 0.1));
+    let leg = meshes.add(Cuboid::new(0.16, 0.85, 0.18));
+    let arm = meshes.add(Cuboid::new(0.1, 0.6, 0.14));
+    // (mesh, center), in meters. Head top at 1.80.
+    let parts = [
+        (leg.clone(), Vec3::new(-0.095, 0.425, 0.0)),
+        (leg, Vec3::new(0.095, 0.425, 0.0)),
+        (
+            meshes.add(Cuboid::new(0.42, 0.62, 0.22)),
+            Vec3::new(0.0, 1.16, 0.0),
+        ),
+        (arm.clone(), Vec3::new(-0.27, 1.15, 0.0)),
+        (arm, Vec3::new(0.27, 1.15, 0.0)),
+        (
+            meshes.add(Cuboid::new(0.1, 0.08, 0.1)),
+            Vec3::new(0.0, 1.51, 0.0),
+        ),
+        (meshes.add(Sphere::new(0.13)), Vec3::new(0.0, 1.67, 0.0)),
+    ];
+    commands
+        .spawn((
+            Name::new("Mannequin"),
+            Mannequin,
+            Transform::default(),
+            Visibility::Hidden,
+        ))
+        .with_children(|root| {
+            for (mesh, center) in parts {
+                root.spawn((
+                    Mesh3d(mesh),
+                    MeshMaterial3d(skin.clone()),
+                    Transform::from_translation(center),
+                ));
+            }
+        });
+}
+
+/// First spawn only: later regenerations must not teleport the player.
+fn place_camera(
+    spawn: Res<SpawnPoint>,
+    mut placed: Local<bool>,
+    camera: Single<(&mut Transform, &mut FreeCamera)>,
+) {
+    if *placed {
+        return;
+    }
+    *placed = true;
+    let (mut transform, mut cam) = camera.into_inner();
+    let eye = spawn.position + Vec3::Y * EYE_HEIGHT;
+    *transform = Transform::from_translation(eye).looking_to(spawn.facing, Vec3::Y);
+    cam.resync();
+}
+
+/// Every generation: the spawn may move.
+fn place_props(
+    spawn: Res<SpawnPoint>,
+    mannequin: Single<(&mut Transform, &mut Visibility), (With<Mannequin>, Without<SpawnOutline>)>,
+    outline: Single<(Entity, &mut Transform, &mut Visibility), With<SpawnOutline>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut commands: Commands,
+) {
+    let (mut transform, mut visibility) = mannequin.into_inner();
+    // Facing the player.
+    *transform = Transform::from_translation(spawn.position + spawn.facing * MANNEQUIN_DISTANCE)
+        .looking_to(-spawn.facing, Vec3::Y);
+    *visibility = Visibility::Inherited;
+
+    let (entity, mut transform, mut visibility) = outline.into_inner();
+    *transform = Transform::from_translation(spawn.position + Vec3::Y * OUTLINE_LIFT);
+    *visibility = Visibility::Inherited;
+    // 8 vertices: rebuilt rather than scaled, so the line width stays constant.
+    commands.entity(entity).insert(Mesh3d(
+        meshes.add(square_outline(spawn.size, OUTLINE_WIDTH)),
+    ));
+}
+
+/// Flat square frame on the XZ plane, centered on the origin, facing up.
+fn square_outline(side: f32, width: f32) -> Mesh {
+    use bevy::asset::RenderAssetUsages;
+    use bevy::mesh::{Indices, PrimitiveTopology};
+
+    let (outer, inner) = (side * 0.5, side * 0.5 - width);
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+    // Outer ring (0..4), then inner ring (4..8), same corner order.
+    let positions: Vec<[f32; 3]> = corners
+        .iter()
+        .map(|(x, z)| [x * outer, 0.0, z * outer])
+        .chain(corners.iter().map(|(x, z)| [x * inner, 0.0, z * inner]))
+        .collect();
+    // One quad per side, counter-clockwise seen from above.
+    let mut indices = Vec::with_capacity(24);
+    for k in 0..4u16 {
+        let (a, b) = (k, (k + 1) % 4);
+        let (c, d) = (b + 4, a + 4);
+        indices.extend_from_slice(&[a, d, b, b, d, c]);
+    }
+    Mesh::new(
+        PrimitiveTopology::TriangleList,
+        RenderAssetUsages::default(),
+    )
+    .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 1.0, 0.0]; 8])
+    .with_inserted_indices(Indices::U16(indices))
 }

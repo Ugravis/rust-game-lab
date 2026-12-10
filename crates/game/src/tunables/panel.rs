@@ -34,6 +34,14 @@ impl Plugin for DebugPanelPlugin {
 #[derive(Resource, Default)]
 pub(super) struct Sections {
     pub(super) sections: Vec<Section>,
+    pub(super) actions: Vec<Action>,
+}
+
+/// A button drawn at the top of the sections sharing its category.
+pub(super) struct Action {
+    pub(super) category: &'static str,
+    pub(super) label: &'static str,
+    pub(super) run: fn(&mut World),
 }
 
 /// One tunable resource. Plain fn pointers, monomorphized per type at registration:
@@ -91,6 +99,20 @@ fn draw_panel(world: &mut World) {
                     egui::CollapsingHeader::new(egui::RichText::new(section.category).strong())
                         .default_open(true)
                         .show(ui, |ui| {
+                            let actions = sections
+                                .actions
+                                .iter()
+                                .filter(|action| action.category == section.category);
+                            // Skipped when empty: an empty row still takes spacing.
+                            if actions.clone().next().is_some() {
+                                ui.horizontal_wrapped(|ui| {
+                                    for action in actions {
+                                        if ui.button(action.label).clicked() {
+                                            (action.run)(world);
+                                        }
+                                    }
+                                });
+                            }
                             (section.ui)(world, ui, &registry);
                         });
                 }

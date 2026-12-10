@@ -13,6 +13,7 @@ publish = false
 bevy = "0.20.1"
 bevy-inspector-egui = "0.38.0"
 avian3d = "0.8.0"
+fastnoise-lite = "1.1.1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

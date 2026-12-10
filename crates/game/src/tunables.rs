@@ -49,6 +49,15 @@ impl<T: Resource<Mutability = Mutable> + Reflect + Default + GetTypeRegistration
 pub trait TunablesAppExt {
     /// Inserts `T` (unless already present) and lists it in the debug panel under `category`.
     fn register_tunable<T: Tunable>(&mut self, category: &'static str) -> &mut Self;
+
+    /// Adds a button at the top of `category`'s section, running `action` when clicked.
+    /// Actions edit tunables like the widgets do, so dependent systems react the same way.
+    fn add_tunable_action(
+        &mut self,
+        category: &'static str,
+        label: &'static str,
+        action: fn(&mut World),
+    ) -> &mut Self;
 }
 
 impl TunablesAppExt for App {
@@ -64,6 +73,26 @@ impl TunablesAppExt for App {
         }
         #[cfg(not(feature = "dev"))]
         let _ = category;
+        self
+    }
+
+    fn add_tunable_action(
+        &mut self,
+        category: &'static str,
+        label: &'static str,
+        action: fn(&mut World),
+    ) -> &mut Self {
+        #[cfg(feature = "dev")]
+        self.world_mut()
+            .get_resource_or_init::<panel::Sections>()
+            .actions
+            .push(panel::Action {
+                category,
+                label,
+                run: action,
+            });
+        #[cfg(not(feature = "dev"))]
+        let _ = (category, label, action);
         self
     }
 }
