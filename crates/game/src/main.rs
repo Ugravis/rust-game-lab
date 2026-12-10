@@ -31,7 +31,7 @@ fn main() -> AppExit {
 
     app.add_plugins(plugins).add_plugins((
         cursor_capture::CursorCapturePlugin,
-        camera::FreeCameraPlugin,
+        camera::CameraPlugin,
         physics::PhysicsPlugin,
         reset::ResetPlugin,
         environment::EnvironmentPlugin,

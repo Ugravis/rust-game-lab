@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 
-use crate::camera::FreeCamera;
+use crate::camera::{CameraMode, FreeCamera, OrbitCamera};
 use crate::maps::SpawnPoint;
 use crate::reset::ResetWorld;
 
@@ -29,6 +29,9 @@ impl Plugin for SandboxPlugin {
 
 /// Eye height of a standing adult, in meters.
 const EYE_HEIGHT: f32 = 1.7;
+/// Orbit view of the spawn: distance behind it and height, in meters.
+const ORBIT_BACK: f32 = 20.0;
+const ORBIT_HEIGHT: f32 = 12.0;
 /// Mannequin distance in front of the spawn, in meters: inside the square, in view.
 const MANNEQUIN_DISTANCE: f32 = 3.0;
 /// Width of the spawn square's outline, in meters.
@@ -53,6 +56,7 @@ fn setup(
         Name::new("Camera"),
         Camera3d::default(),
         FreeCamera::default(),
+        OrbitCamera::default(),
         Transform::from_xyz(0.0, 200.0, 600.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
@@ -115,12 +119,26 @@ fn spawn_mannequin(
         });
 }
 
-fn place_camera(spawn: Res<SpawnPoint>, camera: Single<(&mut Transform, &mut FreeCamera)>) {
-    let (mut transform, mut cam) = camera.into_inner();
-    let eye = spawn.position + Vec3::Y * EYE_HEIGHT;
-    *transform = Transform::from_translation(eye).looking_to(spawn.facing, Vec3::Y);
-    cam.resync();
-    cam.speed = FreeCamera::default().speed;
+/// Free mode: at eye height on the spawn. Orbit mode: overlooking the spawn, focused on it.
+fn place_camera(
+    spawn: Res<SpawnPoint>,
+    mode: Res<CameraMode>,
+    camera: Single<(&mut Transform, &mut FreeCamera, &mut OrbitCamera)>,
+) {
+    let (mut transform, mut free, mut orbit) = camera.into_inner();
+    match *mode {
+        CameraMode::Free => {
+            let eye = spawn.position + Vec3::Y * EYE_HEIGHT;
+            *transform = Transform::from_translation(eye).looking_to(spawn.facing, Vec3::Y);
+            free.resync();
+        }
+        CameraMode::Orbit => {
+            let eye = spawn.position - spawn.facing * ORBIT_BACK + Vec3::Y * ORBIT_HEIGHT;
+            *transform = Transform::from_translation(eye).looking_at(spawn.position, Vec3::Y);
+            orbit.orbit_around(spawn.position);
+        }
+    }
+    free.speed = FreeCamera::default().speed;
 }
 
 /// Every generation: the spawn may move.

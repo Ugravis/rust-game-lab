@@ -33,6 +33,7 @@ mod dev {
     use bevy_inspector_egui::bevy_egui::{EguiPlugin, input::EguiWantsInput};
     use bevy_inspector_egui::quick::WorldInspectorPlugin;
 
+    use crate::camera::CameraMode;
     use crate::cursor_capture::PointerOverExternalUi;
     use crate::maps::SelectedMap;
     use crate::reset::ResetWorld;
@@ -69,7 +70,15 @@ mod dev {
         .add_tunable_action("Map", "Reset world (F5)", |world| {
             world.write_message(ResetWorld);
         })
-        .add_systems(Update, (toggle_physics_debug, cycle_map, reset_world))
+        .add_systems(
+            Update,
+            (
+                toggle_physics_debug,
+                cycle_map,
+                reset_world,
+                toggle_camera_mode,
+            ),
+        )
         // egui computes `EguiWantsInput` in `PostUpdate`; copying it in `Last` makes it
         // available to the next frame's picking (`PreUpdate`), where clicks are handled.
         .add_systems(Last, report_egui_pointer);
@@ -87,6 +96,13 @@ mod dev {
     fn cycle_map(keys: Res<ButtonInput<KeyCode>>, mut selected: ResMut<SelectedMap>) {
         if keys.just_pressed(KeyCode::F6) {
             selected.0 = selected.0.next();
+        }
+    }
+
+    /// `F4`: free ↔ orbit camera.
+    fn toggle_camera_mode(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<CameraMode>) {
+        if keys.just_pressed(KeyCode::F4) {
+            *mode = mode.toggled();
         }
     }
 

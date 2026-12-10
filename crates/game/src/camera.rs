@@ -1,5 +1,11 @@
-//! Free-fly camera controller (FPS-style mouse look).
+//! Camera controllers. One camera, two modes ([`CameraMode`], debug panel "Camera"):
+//! - [`CameraMode::Free`]: free-fly, FPS-style mouse look, cursor captured (below).
+//! - [`CameraMode::Orbit`]: turns around a focus point, cursor free (see [`orbit`]).
 //!
+//! Switching to orbit focuses on the ground point at the screen center (physics raycast).
+//! Switching back keeps the camera where it is.
+//!
+//! Free-fly controller:
 //! Bevy ships `FreeCameraPlugin` (feature `free_camera`), but it does not fit our needs:
 //! its cursor-grab state lives in private system `Local`s (cannot start captured, Escape
 //! cannot be a release-only key) and each action accepts a single key (no arrow keys).
@@ -12,23 +18,92 @@
 
 use std::f32::consts::FRAC_PI_2;
 
+use avian3d::prelude::{SpatialQuery, SpatialQueryFilter};
 use bevy::input::mouse::{
     AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollPixelsPerLine,
 };
 use bevy::prelude::*;
 
-use crate::cursor_capture::is_captured;
+use crate::cursor_capture::{CaptureOnClick, CursorCaptured, is_captured};
+use crate::tunables::TunablesAppExt;
 
-pub struct FreeCameraPlugin;
+mod orbit;
 
-impl Plugin for FreeCameraPlugin {
+pub use orbit::OrbitCamera;
+
+/// Farthest ground point the orbit focus snaps to, in meters.
+const MAX_FOCUS_DISTANCE: f32 = 2000.0;
+/// Orbit distance when no ground is under the screen center.
+const DEFAULT_FOCUS_DISTANCE: f32 = 30.0;
+
+pub struct CameraPlugin;
+
+impl Plugin for CameraPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
+        app.register_tunable::<CameraMode>("Camera").add_systems(
             Update,
-            // `run_if`: the systems are skipped entirely when the cursor is free.
-            // `.chain()`: rotate first, then move along the new orientation.
-            (look, adjust_speed, fly).chain().run_if(is_captured),
+            (
+                apply_mode.run_if(resource_changed::<CameraMode>),
+                // `run_if`: the systems are skipped entirely in the other mode.
+                // `.chain()`: rotate first, then move along the new orientation.
+                (look, adjust_speed, fly)
+                    .chain()
+                    .run_if(resource_equals(CameraMode::Free).and_then(is_captured)),
+                orbit::systems().run_if(resource_equals(CameraMode::Orbit)),
+            )
+                .chain(),
         );
+    }
+}
+
+#[derive(Resource, Reflect, Default, Clone, Copy, PartialEq, Eq, Debug)]
+#[reflect(Resource)]
+pub enum CameraMode {
+    #[default]
+    Free,
+    Orbit,
+}
+
+impl CameraMode {
+    #[cfg_attr(
+        not(feature = "dev"),
+        expect(dead_code, reason = "only the dev camera key uses it")
+    )]
+    pub fn toggled(self) -> Self {
+        match self {
+            Self::Free => Self::Orbit,
+            Self::Orbit => Self::Free,
+        }
+    }
+}
+
+/// Hands the cursor to the new mode and syncs the new controller with the current view.
+fn apply_mode(
+    mode: Res<CameraMode>,
+    mut captured: ResMut<CursorCaptured>,
+    mut capture_on_click: ResMut<CaptureOnClick>,
+    spatial: SpatialQuery,
+    camera: Single<(&Transform, &mut FreeCamera, &mut OrbitCamera)>,
+) {
+    let (transform, mut free, mut orbit) = camera.into_inner();
+    let orbiting = *mode == CameraMode::Orbit;
+    // Orbit drags need the cursor: clicks on the scene must not capture it.
+    capture_on_click.set_if_neq(CaptureOnClick(!orbiting));
+    captured.set_if_neq(CursorCaptured(!orbiting));
+    if orbiting {
+        let forward = transform.forward();
+        let distance = spatial
+            .cast_ray(
+                transform.translation,
+                forward,
+                MAX_FOCUS_DISTANCE,
+                true,
+                &SpatialQueryFilter::default(),
+            )
+            .map_or(DEFAULT_FOCUS_DISTANCE, |hit| hit.distance);
+        orbit.orbit_around(transform.translation + forward * distance);
+    } else {
+        free.resync();
     }
 }
 
