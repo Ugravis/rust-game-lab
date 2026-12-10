@@ -1,7 +1,7 @@
 //! Debug tooling, never part of the shipped game.
 //!
-//! - `dev`: world inspector, shortcuts window (see [`shortcuts`]), debug panel (see
-//!   [`crate::tunables`]), physics debug render,
+//! - `dev`: world inspector, shortcuts window (see [`shortcuts`]), UI zoom (see
+//!   [`ui_zoom`]), debug panel (see [`crate::tunables`]), physics debug render,
 //!   wireframe and colliders (panel, "Wireframe" and "Physics view" sections), physics clock (see [`physics_clock`]), and the
 //!   debug keys: `F1` UI, `F4` camera mode, `F5` reset, `F6` map, `F7` terrain colors, `G` physics render.
 //! - `fps`: performance overlay (see [`perf`]), also usable in release builds.
@@ -16,6 +16,8 @@ mod perf;
 mod physics_clock;
 #[cfg(feature = "dev")]
 mod shortcuts;
+#[cfg(feature = "dev")]
+mod ui_zoom;
 #[cfg(feature = "dev")]
 mod world_inspector;
 
@@ -67,6 +69,7 @@ mod dev {
             EguiPlugin::default(),
             super::world_inspector::WorldInspectorPlugin,
             super::shortcuts::ShortcutsPlugin,
+            super::ui_zoom::UiZoomPlugin,
             DebugPanelPlugin,
             super::physics_clock::PhysicsClockPlugin,
             super::legend::LegendPlugin,
