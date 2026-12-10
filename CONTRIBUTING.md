@@ -33,7 +33,6 @@ Breaking change: `feat(core)!: ...` plus a `BREAKING CHANGE:` footer.
 - `release/*` and `hotfix/*` → `main`: then tag `vX.Y.Z` on `main` and merge back into `develop`.
 - Merged branches are deleted automatically.
 - Label with one `type:` and the relevant `area:` labels.
-- Performance-sensitive changes include measurements from `cargo perf`.
 
 ## Before pushing
 
