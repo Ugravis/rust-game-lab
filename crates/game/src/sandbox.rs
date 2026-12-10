@@ -1,11 +1,11 @@
 //! Temporary scene setup: camera, a scale mannequin and the spawn square.
-//! The ground is the procedural terrain (see [`crate::terrain`]).
+//! The ground is the current map (see [`crate::maps`]).
 //! Replaced by real world crates as they are built.
 
 use bevy::prelude::*;
 
 use crate::camera::FreeCamera;
-use crate::terrain::SpawnPoint;
+use crate::maps::SpawnPoint;
 
 pub struct SandboxPlugin;
 
@@ -13,7 +13,12 @@ impl Plugin for SandboxPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, setup).add_systems(
             Update,
-            (place_camera, place_props).run_if(resource_exists_and_changed::<SpawnPoint>),
+            (
+                // New map only: a regeneration must not teleport the player.
+                place_camera.run_if(resource_added::<SpawnPoint>),
+                place_props.run_if(resource_exists_and_changed::<SpawnPoint>),
+                hide_props.run_if(resource_removed::<SpawnPoint>),
+            ),
         );
     }
 }
@@ -106,16 +111,7 @@ fn spawn_mannequin(
         });
 }
 
-/// First spawn only: later regenerations must not teleport the player.
-fn place_camera(
-    spawn: Res<SpawnPoint>,
-    mut placed: Local<bool>,
-    camera: Single<(&mut Transform, &mut FreeCamera)>,
-) {
-    if *placed {
-        return;
-    }
-    *placed = true;
+fn place_camera(spawn: Res<SpawnPoint>, camera: Single<(&mut Transform, &mut FreeCamera)>) {
     let (mut transform, mut cam) = camera.into_inner();
     let eye = spawn.position + Vec3::Y * EYE_HEIGHT;
     *transform = Transform::from_translation(eye).looking_to(spawn.facing, Vec3::Y);
@@ -143,6 +139,13 @@ fn place_props(
     commands.entity(entity).insert(Mesh3d(
         meshes.add(square_outline(spawn.size, OUTLINE_WIDTH)),
     ));
+}
+
+/// Between maps: no prop floats over the next map while its ground is generated.
+fn hide_props(mut props: Query<&mut Visibility, Or<(With<Mannequin>, With<SpawnOutline>)>>) {
+    for mut visibility in &mut props {
+        *visibility = Visibility::Hidden;
+    }
 }
 
 /// Flat square frame on the XZ plane, centered on the origin, facing up.

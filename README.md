@@ -59,6 +59,7 @@ The first build compiles Bevy and takes several minutes; later builds take secon
 | `G` | Toggle physics debug render (`dev` only) |
 | `F2` | Cycle the performance overlay: basic → detailed (physics timings) → hidden (`fps` only) |
 | `F3` | Toggle VSync (`fps` only) |
+| `F6` | Next map: procedural terrain ↔ flat test map with metric grid (`dev` only; also in the debug panel, "Map") |
 
 On macOS laptops, hold `fn` for the `F` keys.
 

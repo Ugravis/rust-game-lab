@@ -6,6 +6,9 @@
 //!
 //! Settings live in the debug panel (`dev` builds), "Terrain" section. Any change
 //! regenerates; "Random seed" picks a new seed.
+//!
+//! Active only while the map is [`MapKind::Terrain`]: entering spawns and generates, leaving
+//! despawns and cancels any generation in flight.
 
 mod generate;
 mod spawn;
@@ -15,6 +18,7 @@ use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 
+use crate::maps::{MapKind, SpawnPoint};
 use crate::tunables::{Group, TunablesAppExt};
 use generate::TerrainData;
 
@@ -25,15 +29,16 @@ impl Plugin for TerrainPlugin {
         app.init_resource::<Generation>()
             .register_tunable::<TerrainSettings>("Terrain")
             .add_tunable_action("Terrain", "Random seed", randomize_seed)
-            .add_systems(Startup, spawn_entities)
+            .add_systems(OnEnter(MapKind::Terrain), spawn_entities)
+            .add_systems(OnExit(MapKind::Terrain), cancel_generation)
             .add_systems(
                 Update,
                 (
-                    // Also true on the first frame (resource just added): initial generation.
                     request_generation.run_if(resource_changed::<TerrainSettings>),
                     finish_generation,
                 )
-                    .chain(),
+                    .chain()
+                    .run_if(in_state(MapKind::Terrain)),
             );
     }
 }
@@ -195,16 +200,6 @@ struct Terrain;
 #[derive(Component)]
 struct Water;
 
-/// Where the player starts: center of the spawn square, on the ground, and the horizontal
-/// direction faced. Replaced after each generation; other modules react to its changes.
-#[derive(Resource, Clone, Copy)]
-pub struct SpawnPoint {
-    pub position: Vec3,
-    pub facing: Vec3,
-    /// Side of the spawn square, in meters.
-    pub size: f32,
-}
-
 /// At most one generation in flight. Changes made meanwhile set `outdated`: a single new
 /// run starts when the current one lands, instead of one per slider step.
 #[derive(Resource, Default)]
@@ -214,14 +209,20 @@ struct Generation {
 }
 
 fn spawn_entities(
+    mut settings: ResMut<TerrainSettings>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
+    // Triggers `request_generation` this frame. At startup it is already flagged (just
+    // inserted): still a single generation.
+    settings.set_changed();
+
     // Mesh and collider are added when the first generation completes.
     commands.spawn((
         Name::new("Terrain"),
         Terrain,
+        DespawnOnExit(MapKind::Terrain),
         RigidBody::Static,
         // White: the vertex colors are the final colors.
         MeshMaterial3d(materials.add(StandardMaterial {
@@ -234,6 +235,7 @@ fn spawn_entities(
     commands.spawn((
         Name::new("Water"),
         Water,
+        DespawnOnExit(MapKind::Terrain),
         Mesh3d(meshes.add(Plane3d::default().mesh().size(1.0, 1.0))),
         MeshMaterial3d(materials.add(StandardMaterial {
             base_color: Color::srgba(0.12, 0.32, 0.48, 0.8),
@@ -254,6 +256,11 @@ fn request_generation(settings: Res<TerrainSettings>, mut generation: ResMut<Gen
     }
 }
 
+/// Dropping a task cancels it: no result lands on another map.
+fn cancel_generation(mut generation: ResMut<Generation>) {
+    *generation = Generation::default();
+}
+
 fn spawn_task(settings: &TerrainSettings) -> Task<TerrainData> {
     let settings = settings.clone();
     AsyncComputeTaskPool::get().spawn(async move { generate::generate(&settings) })
@@ -264,6 +271,7 @@ fn finish_generation(
     mut generation: ResMut<Generation>,
     terrain: Single<Entity, With<Terrain>>,
     water: Single<(&mut Transform, &mut Visibility), With<Water>>,
+    spawn_point: Option<ResMut<SpawnPoint>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut commands: Commands,
 ) {
@@ -287,11 +295,16 @@ fn finish_generation(
         .with_scale(Vec3::new(data.size, 1.0, data.size));
     *visibility = Visibility::Inherited;
 
-    commands.insert_resource(SpawnPoint {
+    let spawn = SpawnPoint {
         position: data.spawn.position,
         facing: data.spawn.facing,
         size: data.spawn_size,
-    });
+    };
+    // Mutated in place when present: "added" means a new map, "changed" a regeneration.
+    match spawn_point {
+        Some(mut current) => *current = spawn,
+        None => commands.insert_resource(spawn),
+    }
 }
 
 fn randomize_seed(world: &mut World) {
