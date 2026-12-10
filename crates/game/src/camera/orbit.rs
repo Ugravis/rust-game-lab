@@ -24,12 +24,15 @@ use crate::cursor_capture::{CursorHeld, PointerOverExternalUi};
 /// Distance limits to the focus, in meters.
 const MIN_RADIUS: f32 = 1.0;
 const MAX_RADIUS: f32 = 5000.0;
-/// Pitch limit just below 90°: the view never flips over the vertical axis.
-const PITCH_LIMIT: f32 = FRAC_PI_2 - 0.01;
+/// Pitch limit: straight down (or up), never past it, so the view never flips over.
+const PITCH_LIMIT: f32 = FRAC_PI_2;
 /// Zoom factor per wheel line.
 const ZOOM_STEP: f32 = 1.1;
-/// Elevation of the framed overview: high enough to see over the relief.
-const FRAME_PITCH: f32 = 50.0_f32.to_radians();
+/// Elevation of the framed overview. 90°: straight top-down view.
+const FRAME_PITCH: f32 = FRAC_PI_2;
+/// Heading of the framed overview. 0: north (-Z) at the top of the screen, map edges
+/// aligned with the screen.
+const FRAME_YAW: f32 = 0.0;
 /// Framing distance factor: 1 fits the whole bounding sphere, lower zooms in. The sphere
 /// is conservative for a flat map seen from above: below 1 the map still fits.
 const FRAME_MARGIN: f32 = 0.8;
@@ -122,15 +125,8 @@ fn apply_pending(mut query: Query<(&Transform, &Projection, &mut OrbitCamera)>) 
                     }
                     _ => FRAC_PI_2 * 0.5,
                 };
-                // Heading kept: placed behind the focus, the camera still faces the same way.
-                let back = transform.back();
-                let yaw = if back.x == 0.0 && back.z == 0.0 {
-                    orbit.yaw
-                } else {
-                    back.x.atan2(back.z)
-                };
                 let distance = radius * FRAME_MARGIN / half_fov.sin();
-                (center, distance, yaw, FRAME_PITCH)
+                (center, distance, FRAME_YAW, FRAME_PITCH)
             }
         };
         orbit.yaw = yaw;
@@ -227,7 +223,10 @@ fn zoom(
 
 fn update_transform(mut query: Query<(&mut Transform, &OrbitCamera)>) {
     for (mut transform, orbit) in &mut query {
-        let target = Transform::from_translation(orbit.eye()).looking_at(orbit.focus, Vec3::Y);
+        // Built from the angles rather than `looking_at(focus, Y)`: exact and roll-free even
+        // straight down, where "up" would be parallel to the view direction.
+        let rotation = Quat::from_euler(EulerRot::YXZ, orbit.yaw, -orbit.pitch, 0.0);
+        let target = Transform::from_translation(orbit.eye()).with_rotation(rotation);
         // Written only when it moves: a still camera triggers no transform propagation.
         transform.set_if_neq(target);
     }
