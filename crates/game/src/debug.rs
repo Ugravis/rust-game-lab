@@ -1,0 +1,85 @@
+//! Debug tooling, never part of the shipped game.
+//!
+//! - `dev`: world inspector, debug panel (see [`crate::tunables`]), physics debug render,
+//!   wireframe (panel, "Wireframe" section).
+//! - `fps`: on-screen FPS overlay, also usable in release builds to measure performance.
+
+use bevy::prelude::*;
+
+pub struct DebugPlugin;
+
+impl Plugin for DebugPlugin {
+    fn build(&self, app: &mut App) {
+        #[cfg(feature = "dev")]
+        app.add_plugins(dev::plugin);
+        #[cfg(feature = "fps")]
+        app.add_plugins(bevy::dev_tools::fps_overlay::FpsOverlayPlugin::default());
+    }
+}
+
+#[cfg(feature = "dev")]
+pub use dev::render_plugin;
+
+#[cfg(feature = "dev")]
+mod dev {
+    use avian3d::prelude::{PhysicsDebugPlugin, PhysicsGizmos};
+    use bevy::pbr::wireframe::{WireframeConfig, WireframePlugin};
+    use bevy::prelude::*;
+    use bevy::render::RenderPlugin;
+    use bevy::render::settings::{WgpuFeatures, WgpuSettings};
+    use bevy_inspector_egui::bevy_egui::{EguiPlugin, input::EguiWantsInput};
+    use bevy_inspector_egui::quick::WorldInspectorPlugin;
+
+    use crate::cursor_capture::PointerOverExternalUi;
+    use crate::tunables::{DebugPanelPlugin, TunablesAppExt};
+
+    /// Wireframes need GPU features requested when the renderer starts, so this replaces
+    /// the default `RenderPlugin` (see `main`). Desktop GPUs (Metal, Vulkan, DX12) have them.
+    pub fn render_plugin() -> RenderPlugin {
+        RenderPlugin {
+            render_creation: WgpuSettings {
+                features: WgpuFeatures::POLYGON_MODE_LINE | WgpuFeatures::IMMEDIATES,
+                ..default()
+            }
+            .into(),
+            ..default()
+        }
+    }
+
+    pub(super) fn plugin(app: &mut App) {
+        app.add_plugins((
+            EguiPlugin::default(),
+            WorldInspectorPlugin::new(),
+            DebugPanelPlugin,
+            PhysicsDebugPlugin,
+            WireframePlugin::default(),
+        ))
+        // Bevy's own resource: `global` draws every mesh's edges, an extra pass over all
+        // triangles, so off at startup.
+        .register_tunable::<WireframeConfig>("Wireframe")
+        // Collider wireframes, AABBs, contacts. Off at startup: gizmos are not free.
+        .add_systems(Startup, |mut store: ResMut<GizmoConfigStore>| {
+            store.config_mut::<PhysicsGizmos>().0.enabled = false;
+        })
+        .add_systems(Update, toggle_physics_debug)
+        // egui computes `EguiWantsInput` in `PostUpdate`; copying it in `Last` makes it
+        // available to the next frame's picking (`PreUpdate`), where clicks are handled.
+        .add_systems(Last, report_egui_pointer);
+    }
+
+    /// `G`: show / hide the physics debug render.
+    fn toggle_physics_debug(keys: Res<ButtonInput<KeyCode>>, mut store: ResMut<GizmoConfigStore>) {
+        if keys.just_pressed(KeyCode::KeyG) {
+            let config = &mut store.config_mut::<PhysicsGizmos>().0;
+            config.enabled = !config.enabled;
+        }
+    }
+
+    /// Bridges egui to the cursor capture module, which must not depend on egui.
+    fn report_egui_pointer(egui: Res<EguiWantsInput>, mut over_ui: ResMut<PointerOverExternalUi>) {
+        // Includes `is_pointer_over_area`, which stays true while a button is held (unlike
+        // `wants_pointer_input`, the flag egui's picking block relies on), and
+        // `is_using_pointer`, which covers resize handles outside the window rect.
+        over_ui.set_if_neq(PointerOverExternalUi(egui.wants_any_pointer_input()));
+    }
+}

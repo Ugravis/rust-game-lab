@@ -2,12 +2,11 @@
 
 mod camera;
 mod cursor_capture;
+#[cfg(any(feature = "dev", feature = "fps"))]
+mod debug;
+mod physics;
 mod sandbox;
-
-#[cfg(feature = "dev")]
-mod dev;
-#[cfg(feature = "fps")]
-mod fps;
+mod tunables;
 
 use bevy::prelude::*;
 use bevy::window::PresentMode;
@@ -15,24 +14,26 @@ use bevy::window::PresentMode;
 fn main() -> AppExit {
     let mut app = App::new();
 
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
+    let plugins = DefaultPlugins.set(WindowPlugin {
         primary_window: Some(Window {
             title: "Rust Game Lab".into(),
             present_mode: PresentMode::AutoVsync,
             ..default()
         }),
         ..default()
-    }))
-    .add_plugins((
+    });
+    #[cfg(feature = "dev")]
+    let plugins = plugins.set(debug::render_plugin());
+
+    app.add_plugins(plugins).add_plugins((
         cursor_capture::CursorCapturePlugin,
         camera::FreeCameraPlugin,
+        physics::PhysicsPlugin,
         sandbox::SandboxPlugin,
     ));
 
-    #[cfg(feature = "dev")]
-    app.add_plugins(dev::DevPlugin);
-    #[cfg(feature = "fps")]
-    app.add_plugins(fps::FpsPlugin);
+    #[cfg(any(feature = "dev", feature = "fps"))]
+    app.add_plugins(debug::DebugPlugin);
 
     app.run()
 }
