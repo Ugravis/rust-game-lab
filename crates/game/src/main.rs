@@ -4,6 +4,8 @@ mod camera;
 mod cursor_capture;
 #[cfg(any(feature = "dev", feature = "fps"))]
 mod debug;
+#[cfg(feature = "dev")]
+mod egui_anchor;
 mod environment;
 mod maps;
 mod physics;

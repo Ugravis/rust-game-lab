@@ -36,6 +36,7 @@ impl Plugin for TerrainPlugin {
             .register_tunable::<TerrainSettings>("Terrain")
             .register_tunable::<TerrainView>("Terrain view")
             .add_tunable_action("Terrain", "Random seed", randomize_seed)
+            .expand_tunable_category("Terrain")
             .add_systems(OnEnter(MapKind::Terrain), spawn_entities)
             .add_systems(OnExit(MapKind::Terrain), cancel_generation)
             .add_systems(

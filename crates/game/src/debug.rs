@@ -13,6 +13,8 @@ mod legend;
 mod perf;
 #[cfg(feature = "dev")]
 mod physics_clock;
+#[cfg(feature = "dev")]
+mod world_inspector;
 
 pub struct DebugPlugin;
 
@@ -36,7 +38,6 @@ mod dev {
     use bevy::render::RenderPlugin;
     use bevy::render::settings::{WgpuFeatures, WgpuSettings};
     use bevy_inspector_egui::bevy_egui::{EguiPlugin, input::EguiWantsInput};
-    use bevy_inspector_egui::quick::WorldInspectorPlugin;
 
     use crate::camera::CameraMode;
     use crate::cursor_capture::PointerOverExternalUi;
@@ -61,7 +62,7 @@ mod dev {
     pub(super) fn plugin(app: &mut App) {
         app.add_plugins((
             EguiPlugin::default(),
-            WorldInspectorPlugin::new().run_if(resource_equals(DebugUiVisible(true))),
+            super::world_inspector::WorldInspectorPlugin,
             DebugPanelPlugin,
             super::physics_clock::PhysicsClockPlugin,
             super::legend::LegendPlugin,
@@ -93,8 +94,8 @@ mod dev {
         .add_systems(Last, report_egui_pointer);
     }
 
-    /// `F1`: show / hide the egui windows (world inspector, debug panel). egui costs CPU
-    /// time every frame: hide them for cleaner measurements.
+    /// `F1`: show / hide the egui windows (world inspector, debug panel, legend).
+    /// egui costs CPU time every frame: hide them for cleaner measurements.
     fn toggle_debug_ui(keys: Res<ButtonInput<KeyCode>>, mut visible: ResMut<DebugUiVisible>) {
         if keys.just_pressed(KeyCode::F1) {
             visible.0 = !visible.0;

@@ -5,13 +5,11 @@ use bevy::prelude::*;
 use bevy_inspector_egui::bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use bevy_inspector_egui::egui;
 
+use crate::egui_anchor::anchored;
 use crate::terrain::ViewLegend;
 use crate::tunables::DebugUiVisible;
 
 const SWATCH: egui::Vec2 = egui::vec2(16.0, 16.0);
-/// Startup position only: bottom left corner, over any other window.
-const MARGIN: f32 = 8.0;
-const START_HEIGHT: f32 = 130.0;
 const RAMP_WIDTH: f32 = 220.0;
 const RAMP_HEIGHT: f32 = 16.0;
 /// Gradient resolution: one rect per step.
@@ -32,46 +30,50 @@ impl Plugin for LegendPlugin {
 
 fn draw_legend(mut contexts: EguiContexts, legend: Res<ViewLegend>) -> Result {
     let ctx = contexts.ctx_mut()?;
-    let screen = ctx.content_rect();
-    // Fixed id: the title changes with the mode, the window must keep its place and size.
-    egui::Window::new(&legend.title)
-        .id(egui::Id::new("terrain legend"))
-        // No pivot: a pivoted window re-anchors on its corner, so resizing moved it.
-        .default_pos(screen.left_bottom() + egui::vec2(MARGIN, -(START_HEIGHT + MARGIN)))
+    // No pivot: a pivoted window re-anchors on its corner, so resizing moved it.
+    let window = egui::Window::new(&legend.title)
         .default_width(RAMP_WIDTH)
         // Width only: the height follows the content, resizing it fought the auto-fit.
-        .resizable([true, false])
-        .show(ctx, |ui| {
-            if let Some(ramp) = &legend.ramp {
-                let (rect, _) = ui.allocate_exact_size(
-                    egui::vec2(ui.available_width(), RAMP_HEIGHT),
-                    egui::Sense::hover(),
+        .resizable([true, false]);
+    // Fixed id: the title changes with the mode, the window must keep its place and size.
+    // Bottom left corner, placed once its size is known.
+    anchored(
+        ctx,
+        window,
+        egui::Id::new("terrain legend"),
+        egui::Align2::LEFT_BOTTOM,
+    )
+    .show(ctx, |ui| {
+        if let Some(ramp) = &legend.ramp {
+            let (rect, _) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), RAMP_HEIGHT),
+                egui::Sense::hover(),
+            );
+            let step = rect.width() / RAMP_STEPS as f32;
+            for i in 0..RAMP_STEPS {
+                let t = (i as f32 + 0.5) / RAMP_STEPS as f32;
+                let x = rect.left() + i as f32 * step;
+                let cell = egui::Rect::from_min_size(
+                    egui::pos2(x, rect.top()),
+                    egui::vec2(step + 0.5, rect.height()),
                 );
-                let step = rect.width() / RAMP_STEPS as f32;
-                for i in 0..RAMP_STEPS {
-                    let t = (i as f32 + 0.5) / RAMP_STEPS as f32;
-                    let x = rect.left() + i as f32 * step;
-                    let cell = egui::Rect::from_min_size(
-                        egui::pos2(x, rect.top()),
-                        egui::vec2(step + 0.5, rect.height()),
-                    );
-                    ui.painter().rect_filled(cell, 0.0, sample(&ramp.stops, t));
-                }
-                ui.horizontal(|ui| {
-                    ui.label(&ramp.from);
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(&ramp.to);
-                    });
-                });
+                ui.painter().rect_filled(cell, 0.0, sample(&ramp.stops, t));
             }
-            for swatch in &legend.swatches {
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(SWATCH, egui::Sense::hover());
-                    ui.painter().rect_filled(rect, 2.0, color(swatch.color));
-                    ui.label(&swatch.label);
+            ui.horizontal(|ui| {
+                ui.label(&ramp.from);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.label(&ramp.to);
                 });
-            }
-        });
+            });
+        }
+        for swatch in &legend.swatches {
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(SWATCH, egui::Sense::hover());
+                ui.painter().rect_filled(rect, 2.0, color(swatch.color));
+                ui.label(&swatch.label);
+            });
+        }
+    });
     Ok(())
 }
 
