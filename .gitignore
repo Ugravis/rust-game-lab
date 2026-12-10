@@ -15,3 +15,4 @@ notes/
 
 # Settings
 .claude/settings.local.json
+.claude/hooks/log_prompt.py

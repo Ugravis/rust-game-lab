@@ -9,8 +9,10 @@ use bevy::mesh::{AttributeQuantization, PrimitiveTopology};
 use bevy::prelude::*;
 use fastnoise_lite::{FastNoiseLite, FractalType, NoiseType};
 
-use super::TerrainSettings;
+use super::contours;
 use super::spawn::{self, Spawn};
+use super::view::{self, BiomeWeights, ColorMode, ViewLegend};
+use super::{TerrainSettings, TerrainView};
 
 /// Independent noise layers: same seed, different streams.
 const SEED_BIOME: u32 = 0x1000;
@@ -43,6 +45,12 @@ const BEACH_HEIGHT: f32 = 1.0;
 
 pub struct TerrainData {
     pub mesh: Mesh,
+    /// Elevation lines, when [`TerrainView::contours`] was on.
+    pub contours: Option<Mesh>,
+    /// What the vertex colors mean.
+    pub legend: ViewLegend,
+    /// Whether the terrain material must ignore lighting (see [`ColorMode::unlit`]).
+    pub unlit: bool,
     pub collider: Collider,
     /// Copied from the settings used: the water must match this terrain, not newer settings.
     pub water_level: f32,
@@ -57,9 +65,10 @@ pub(super) struct Grid {
     pub cell: f32,
     pub size: f32,
     pub heights: Vec<f32>,
-    /// Biome weights, 0..1: hills (or higher) and mountains.
+    /// Biome weights, 0..1: hills (or higher), mountains and lakes.
     pub hills: Vec<f32>,
     pub mountains: Vec<f32>,
+    pub lakes: Vec<f32>,
 }
 
 impl Grid {
@@ -68,12 +77,20 @@ impl Grid {
     }
 }
 
-pub fn generate(s: &TerrainSettings) -> TerrainData {
+pub fn generate(s: &TerrainSettings, view: &TerrainView) -> TerrainData {
     let mut grid = build_grid(s);
     // Edits the heights: must run before the mesh and collider are built.
     let spawn = spawn::place(s, &mut grid);
+    let top = grid.heights.iter().copied().fold(f32::MIN, f32::max) - s.water_level;
+    let mesh = build_mesh(s, &grid, view, top);
+    let contours = view
+        .contours
+        .then(|| contours::build(&mesh, s.water_level, view.contour_interval));
     TerrainData {
-        mesh: build_mesh(s, &grid),
+        mesh,
+        contours,
+        legend: view::legend(view, top),
+        unlit: view.color_mode.unlit(),
         collider: build_collider(&grid),
         water_level: s.water_level,
         size: grid.size,
@@ -244,6 +261,7 @@ fn build_grid(s: &TerrainSettings) -> Grid {
         heights,
         hills: w_hills,
         mountains: w_mountains,
+        lakes: w_lake,
     }
 }
 
@@ -313,7 +331,7 @@ pub(super) fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
 /// Grid jitter: each vertex is shifted horizontally by a random fraction of a cell, so the
 /// triangles look irregular instead of a visible grid. Its height is read back on the
 /// physics surface, so every vertex lies exactly on the collider.
-fn build_mesh(s: &TerrainSettings, g: &Grid) -> Mesh {
+fn build_mesh(s: &TerrainSettings, g: &Grid, view: &TerrainView, top: f32) -> Mesh {
     let n = g.n;
     let snow_line = s.water_level + s.plains_height + s.hills_height + s.mountain_height * 0.5;
     let jitter = s.grid_jitter.clamp(0.0, MAX_JITTER) * g.cell;
@@ -332,41 +350,51 @@ fn build_mesh(s: &TerrainSettings, g: &Grid) -> Mesh {
         })
         .collect();
 
+    let smooth = view
+        .color_mode
+        .smooth_normals()
+        .then(|| vertex_normals(&verts, n));
+
     let vertex_count = (n - 1) * (n - 1) * 6;
     let mut positions = Vec::with_capacity(vertex_count);
     let mut normals = Vec::with_capacity(vertex_count);
     let mut colors = Vec::with_capacity(vertex_count);
-    let mut triangle = 0;
 
-    let mut push_triangle = |corners: [usize; 3]| {
+    for (triangle, corners) in triangles(n).enumerate() {
         let p = corners.map(|i| verts[i]);
-        let normal = (p[1] - p[0]).cross(p[2] - p[0]).normalize();
-        let avg = |v: &[f32]| corners.iter().map(|i| v[*i]).sum::<f32>() / 3.0;
-        let biome = Biome {
-            hills: avg(&g.hills),
-            mountains: avg(&g.mountains),
+        let face_normal = face_normal(p);
+        let face_colors = match view.color_mode {
+            ColorMode::Natural => {
+                let avg = |v: &[f32]| corners.iter().map(|i| v[*i]).sum::<f32>() / 3.0;
+                let biome = Biome {
+                    hills: avg(&g.hills),
+                    mountains: avg(&g.mountains),
+                };
+                let y = (p[0].y + p[1].y + p[2].y) / 3.0;
+                // Per-face brightness noise: breaks large flat areas into visible facets.
+                let tint =
+                    1.0 + s.color_variation * signed_unit(hash(triangle, 0, s.seed ^ SEED_TINT));
+                [color_at(y, face_normal.y, biome, s.water_level, snow_line, tint); 3]
+            }
+            // One color per face, no mix: the borders are sharp (cell-sized steps).
+            ColorMode::Solid => {
+                let mean = BiomeWeights::mean(corners.map(|i| biome_at(g, i)));
+                [view::biome_color(mean.dominant()); 3]
+            }
+            // The flat-shaded faces blend into each other.
+            ColorMode::Gradient => corners.map(|i| view::biome_color(biome_at(g, i))),
+            ColorMode::Slope => [view::slope_color(face_normal.y, view.slope_limit); 3],
+            ColorMode::Altitude => p.map(|c| view::altitude_color(c.y - s.water_level, top)),
         };
-        let y = (p[0].y + p[1].y + p[2].y) / 3.0;
-        // Per-face brightness noise: breaks large flat areas into visible facets.
-        let tint = 1.0 + s.color_variation * signed_unit(hash(triangle, 0, s.seed ^ SEED_TINT));
-        triangle += 1;
-        let color = color_at(y, normal.y, biome, s.water_level, snow_line, tint);
-        for corner in p {
+        for (k, corner) in p.into_iter().enumerate() {
             positions.push(corner.to_array());
-            normals.push(normal.to_array());
-            colors.push(color);
-        }
-    };
-
-    // Two triangles per cell, counter-clockwise seen from above, split along the same
-    // diagonal as the physics heightfield.
-    for iz in 0..n - 1 {
-        for ix in 0..n - 1 {
-            let a = iz * n + ix;
-            let (b, c) = (a + 1, a + n);
-            let d = c + 1;
-            push_triangle([a, c, b]);
-            push_triangle([b, c, d]);
+            normals.push(
+                smooth
+                    .as_ref()
+                    .map_or(face_normal, |n| n[corners[k]])
+                    .to_array(),
+            );
+            colors.push(face_colors[k]);
         }
     }
 
@@ -382,6 +410,42 @@ fn build_mesh(s: &TerrainSettings, g: &Grid) -> Mesh {
     mesh.quantize_colors(AttributeQuantization::Unorm8)
         .expect("colors present");
     mesh
+}
+
+fn biome_at(g: &Grid, i: usize) -> BiomeWeights {
+    BiomeWeights::new(g.hills[i], g.mountains[i], g.lakes[i])
+}
+
+/// Two triangles per cell, counter-clockwise seen from above, split along the same
+/// diagonal as the physics heightfield. Vertex indices into the `n` x `n` grid.
+fn triangles(n: usize) -> impl Iterator<Item = [usize; 3]> {
+    (0..n - 1).flat_map(move |iz| {
+        (0..n - 1).flat_map(move |ix| {
+            let a = iz * n + ix;
+            let (b, c) = (a + 1, a + n);
+            let d = c + 1;
+            [[a, c, b], [b, c, d]]
+        })
+    })
+}
+
+fn face_normal(p: [Vec3; 3]) -> Vec3 {
+    (p[1] - p[0]).cross(p[2] - p[0]).normalize()
+}
+
+/// Per-vertex normals: the sum of the (area-weighted) normals of the faces around it.
+fn vertex_normals(verts: &[Vec3], n: usize) -> Vec<Vec3> {
+    let mut sums = vec![Vec3::ZERO; verts.len()];
+    for corners in triangles(n) {
+        let p = corners.map(|i| verts[i]);
+        let area_normal = (p[1] - p[0]).cross(p[2] - p[0]);
+        for i in corners {
+            sums[i] += area_normal;
+        }
+    }
+    sums.into_iter()
+        .map(|v| v.try_normalize().unwrap_or(Vec3::Y))
+        .collect()
 }
 
 #[derive(Clone, Copy)]

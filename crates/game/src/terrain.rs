@@ -10,10 +10,14 @@
 //! Active only while the map is [`MapKind::Terrain`]: entering spawns and generates, leaving
 //! despawns and cancels any generation in flight.
 
+mod contours;
 mod generate;
 mod spawn;
+mod view;
 
 use avian3d::prelude::*;
+use bevy::ecs::schedule::SystemCondition;
+use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
@@ -21,20 +25,26 @@ use bevy::tasks::{AsyncComputeTaskPool, Task};
 use crate::maps::{MapBounds, MapKind, SpawnPoint};
 use crate::tunables::{Group, TunablesAppExt};
 use generate::TerrainData;
+pub use view::{ColorMode, ViewLegend};
 
 pub struct TerrainPlugin;
 
 impl Plugin for TerrainPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Generation>()
+            .init_resource::<ViewLegend>()
             .register_tunable::<TerrainSettings>("Terrain")
+            .register_tunable::<TerrainView>("Terrain view")
             .add_tunable_action("Terrain", "Random seed", randomize_seed)
             .add_systems(OnEnter(MapKind::Terrain), spawn_entities)
             .add_systems(OnExit(MapKind::Terrain), cancel_generation)
             .add_systems(
                 Update,
                 (
-                    request_generation.run_if(resource_changed::<TerrainSettings>),
+                    request_generation.run_if(
+                        resource_changed::<TerrainSettings>
+                            .or_eager(resource_changed::<TerrainView>),
+                    ),
                     finish_generation,
                 )
                     .chain()
@@ -194,8 +204,44 @@ impl Default for TerrainSettings {
     }
 }
 
+/// How the terrain is drawn, for debugging. Changing any of it regenerates the terrain
+/// (in the background, like a setting): the colors and lines are baked into meshes, so
+/// drawing them costs nothing more than the default view.
+#[derive(Resource, Reflect, Clone)]
+#[reflect(Resource)]
+#[cfg_attr(feature = "dev", derive(bevy_inspector_egui::InspectorOptions))]
+#[cfg_attr(
+    feature = "dev",
+    reflect(bevy_inspector_egui::prelude::InspectorOptions)
+)]
+pub struct TerrainView {
+    /// What the face colors show. See [`ColorMode`]; the legend window explains them.
+    pub color_mode: ColorMode,
+    /// `Slope` mode: steepest slope a vehicle can drive.
+    #[cfg_attr(feature = "dev", inspector(min = 1.0, max = 80.0, suffix = "°"))]
+    pub slope_limit: f32,
+    /// Elevation lines, every `contour_interval`, from the water level.
+    pub contours: bool,
+    #[cfg_attr(feature = "dev", inspector(min = 0.5, max = 50.0, suffix = " m"))]
+    pub contour_interval: f32,
+}
+
+impl Default for TerrainView {
+    fn default() -> Self {
+        Self {
+            color_mode: ColorMode::Natural,
+            slope_limit: 30.0,
+            contours: false,
+            contour_interval: 2.0,
+        }
+    }
+}
+
 #[derive(Component)]
 struct Terrain;
+
+#[derive(Component)]
+struct Contours;
 
 #[derive(Component)]
 struct Water;
@@ -231,6 +277,20 @@ fn spawn_entities(
         })),
     ));
 
+    // Elevation lines: mesh added when a generation lands with `TerrainView::contours` on.
+    commands.spawn((
+        Name::new("Contours"),
+        Contours,
+        DespawnOnExit(MapKind::Terrain),
+        // Colors come from the vertices; unlit and no shadow: lines, not a surface.
+        MeshMaterial3d(materials.add(StandardMaterial {
+            unlit: true,
+            ..default()
+        })),
+        NotShadowCaster,
+        Visibility::Hidden,
+    ));
+
     // Unit plane, scaled to the map size. Visual only: no collider.
     commands.spawn((
         Name::new("Water"),
@@ -248,28 +308,36 @@ fn spawn_entities(
     ));
 }
 
-fn request_generation(settings: Res<TerrainSettings>, mut generation: ResMut<Generation>) {
+fn request_generation(
+    settings: Res<TerrainSettings>,
+    view: Res<TerrainView>,
+    mut generation: ResMut<Generation>,
+) {
     if generation.task.is_some() {
         generation.outdated = true;
     } else {
-        generation.task = Some(spawn_task(&settings));
+        generation.task = Some(spawn_task(&settings, &view));
     }
 }
 
 /// Dropping a task cancels it: no result lands on another map.
-fn cancel_generation(mut generation: ResMut<Generation>) {
+fn cancel_generation(mut generation: ResMut<Generation>, mut legend: ResMut<ViewLegend>) {
     *generation = Generation::default();
+    *legend = ViewLegend::default();
 }
 
-fn spawn_task(settings: &TerrainSettings) -> Task<TerrainData> {
-    let settings = settings.clone();
-    AsyncComputeTaskPool::get().spawn(async move { generate::generate(&settings) })
+fn spawn_task(settings: &TerrainSettings, view: &TerrainView) -> Task<TerrainData> {
+    let (settings, view) = (settings.clone(), view.clone());
+    AsyncComputeTaskPool::get().spawn(async move { generate::generate(&settings, &view) })
 }
 
 fn finish_generation(
     settings: Res<TerrainSettings>,
+    view: Res<TerrainView>,
     mut generation: ResMut<Generation>,
-    terrain: Single<Entity, With<Terrain>>,
+    terrain: Single<(Entity, &MeshMaterial3d<StandardMaterial>), With<Terrain>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    contours: Single<Entity, With<Contours>>,
     water: Single<(&mut Transform, &mut Visibility), With<Water>>,
     spawn_point: Option<ResMut<SpawnPoint>>,
     bounds: Option<ResMut<MapBounds>>,
@@ -283,13 +351,36 @@ fn finish_generation(
     let Some(data) = check_ready(task) else {
         return;
     };
-    generation.task = generation.outdated.then(|| spawn_task(&settings));
+    generation.task = generation.outdated.then(|| spawn_task(&settings, &view));
     generation.outdated = false;
+
+    let (terrain, material) = *terrain;
 
     // Replacing `Mesh3d` drops the old handle: Bevy frees the previous mesh asset.
     commands
-        .entity(*terrain)
+        .entity(terrain)
         .insert((Mesh3d(meshes.add(data.mesh)), data.collider));
+    commands.insert_resource(data.legend);
+    if let Some(mut material) = materials.get_mut(&material.0) {
+        // Only written on a real change: a write re-prepares the material.
+        if material.unlit != data.unlit {
+            material.unlit = data.unlit;
+        }
+    }
+    match data.contours {
+        Some(mesh) => {
+            commands
+                .entity(*contours)
+                .insert((Mesh3d(meshes.add(mesh)), Visibility::Inherited));
+        }
+        // Dropping the handle frees the old lines.
+        None => {
+            commands
+                .entity(*contours)
+                .remove::<Mesh3d>()
+                .insert(Visibility::Hidden);
+        }
+    }
 
     let (mut transform, mut visibility) = water.into_inner();
     *transform = Transform::from_xyz(0.0, data.water_level, 0.0)
