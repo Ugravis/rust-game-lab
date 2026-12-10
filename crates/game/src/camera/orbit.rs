@@ -6,8 +6,7 @@
 //! - Right or middle drag, or Shift + left drag: pan (moves the focus).
 //! - Mouse wheel, trackpad pinch: zoom (distance to the focus).
 //!
-//! During a drag the cursor is held in place, hidden ([`CursorHeld`]): it reappears where
-//! the drag started.
+//! During a drag the cursor stays visible, held in place ([`CursorHeld`]).
 
 use std::f32::consts::FRAC_PI_2;
 

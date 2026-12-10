@@ -10,8 +10,8 @@
 //!     egui's own picking block is unreliable for this: egui stops reporting interest as
 //!     soon as a button is held over a non-interactive area, so the click reaches the window.
 //!
-//! [`CursorHeld`] locks and hides the cursor without capture mode (no crosshair), for drags
-//! that must not move it (orbit camera): it reappears where it was.
+//! [`CursorHeld`] locks the cursor in place without capture mode: still visible, no
+//! crosshair. For drags that must not move it (orbit camera).
 //!
 //! Why on release, not on press: some UI zones are only claimed once pressed (egui's resize
 //! handles sit outside the window rect and are not "hovered"). At press time we only know
@@ -58,7 +58,7 @@ pub struct CursorCaptured(pub bool);
 #[derive(Resource, PartialEq)]
 pub struct CaptureOnClick(pub bool);
 
-/// Locks the cursor in place, hidden, while `true`. Set by controllers during a drag.
+/// Locks the cursor in place, visible, while `true`. Set by controllers during a drag.
 #[derive(Resource, Default, PartialEq)]
 pub struct CursorHeld(pub bool);
 
@@ -149,10 +149,12 @@ fn apply_capture(
     // macOS ignores visibility changes on an unfocused window, and bevy_winit only forwards
     // a value that differs from its cache. Setting it while unfocused would desync the cache
     // and leave the cursor hidden on return: wait for focus, this system runs again then.
+    // Hidden only in capture mode, where the crosshair replaces it.
+    let capture_mode = captured.0 && window.focused;
     if window.focused {
-        cursor.visible = !locked;
+        cursor.visible = !capture_mode;
     }
-    **crosshair = if captured.0 && window.focused {
+    **crosshair = if capture_mode {
         Visibility::Inherited
     } else {
         Visibility::Hidden
