@@ -14,6 +14,8 @@ bevy = "0.20.1"
 bevy-inspector-egui = "0.38.0"
 avian3d = "0.8.0"
 fastnoise-lite = "1.1.1"
+ron = "0.12.3"
+serde = "1.0.230"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

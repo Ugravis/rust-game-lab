@@ -15,6 +15,7 @@ use bevy_inspector_egui::egui;
 use bevy_inspector_egui::inspector_options::{InspectorOptions, ReflectInspectorOptions, Target};
 use bevy_inspector_egui::reflect_inspector::{Context, InspectorUi};
 
+use super::presets::{self, Presets};
 use super::{Group, Tunable};
 use crate::egui_anchor::anchored;
 
@@ -98,6 +99,8 @@ pub(super) struct Section {
     ui: fn(&mut World, &mut egui::Ui, &TypeRegistry, &Filter),
     /// Whether `ui` would draw at least one row for this filter.
     has_rows: fn(&TypeRegistry, &Filter) -> bool,
+    presets_ui: fn(&mut World, &mut egui::Ui, &TypeRegistry, &mut Presets),
+    presets: Presets,
     reset: fn(&mut World),
 }
 
@@ -109,6 +112,8 @@ impl Section {
             has_rows: |registry, filter| {
                 filter.is_empty() || !visible_groups::<T>(registry, filter).is_empty()
             },
+            presets_ui: presets::presets_ui::<T>,
+            presets: Presets::default(),
             reset: |world| *world.resource_mut::<T>() = T::default(),
         }
     }
@@ -197,7 +202,7 @@ fn draw_panel(world: &mut World) {
                         .id_salt((section.category, "search"))
                         .default_open(true)
                 };
-                let draw = section.ui;
+                let (draw, presets_ui) = (section.ui, section.presets_ui);
                 header.show(ui, |ui| {
                     // Skipped when empty: an empty row still takes spacing.
                     if section_actions.clone().next().is_some() {
@@ -208,6 +213,11 @@ fn draw_panel(world: &mut World) {
                                 }
                             }
                         });
+                    }
+                    // Presets are about the whole section: hidden when only a few of its
+                    // fields match.
+                    if inner.is_empty() {
+                        presets_ui(world, ui, &registry, &mut section.presets);
                     }
                     draw(world, ui, &registry, inner);
                 });

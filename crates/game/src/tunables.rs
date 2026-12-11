@@ -11,6 +11,7 @@
 //! ```
 //!
 //! Every value has a reset button (back to `Default`), and the panel a global reset.
+//! Each section can save and load named presets (see `presets`).
 //! Gameplay systems read the resource as usual: they never know about the panel.
 //! In builds without `dev`, `register_tunable` only inserts the resource: no UI, no cost.
 //! Widgets are generated from `Reflect`; add `InspectorOptions` (behind
@@ -22,6 +23,8 @@ use bevy::reflect::GetTypeRegistration;
 
 #[cfg(feature = "dev")]
 mod panel;
+#[cfg(feature = "dev")]
+mod presets;
 
 #[cfg(feature = "dev")]
 pub use panel::{DebugPanelPlugin, DebugPanelSystems, DebugUiVisible};

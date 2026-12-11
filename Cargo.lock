@@ -3287,6 +3287,8 @@ dependencies = [
  "bevy",
  "bevy-inspector-egui",
  "fastnoise-lite",
+ "ron",
+ "serde",
 ]
 
 [[package]]
