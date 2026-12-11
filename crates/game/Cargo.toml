@@ -12,6 +12,8 @@ dev = [
     "bevy/file_watcher",
     "bevy/bevy_dev_tools",
     "dep:bevy-inspector-egui",
+    "dep:ron",
+    "dep:serde",
 ]
 # Performance overlay (frame stats, graph, counters, physics timings). Usable in release
 # builds to measure real performance.
@@ -22,6 +24,9 @@ bevy = { workspace = true }
 bevy-inspector-egui = { workspace = true, optional = true }
 avian3d = { workspace = true }
 fastnoise-lite = { workspace = true }
+# Tunable presets (`dev`): RON files read and written through reflection.
+ron = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
 
 [lints]
 workspace = true
