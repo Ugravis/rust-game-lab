@@ -8,6 +8,7 @@ use std::any::{Any, TypeId};
 use std::ops::Range;
 
 use bevy::prelude::*;
+use bevy::reflect::structs::StructInfo;
 use bevy::reflect::{PartialReflect, ReflectMut, ReflectRef, TypeRegistry};
 use bevy_inspector_egui::bevy_egui::{EguiContext, EguiPrimaryContextPass, PrimaryEguiContext};
 use bevy_inspector_egui::egui;
@@ -54,6 +55,33 @@ pub(super) struct Sections {
     pub(super) actions: Vec<Action>,
     /// Categories unfolded at startup (see `expand_tunable_category`).
     pub(super) expanded: Vec<&'static str>,
+    /// Search box text, as typed.
+    query: String,
+}
+
+/// What the search box keeps: a section whose category matches is shown whole, a group
+/// whose title matches too, otherwise only the matching fields and actions.
+/// Case-insensitive, and `_` matches a space, so "lake depth" finds `lake_depth`.
+/// Empty, it matches everything.
+#[derive(Default)]
+pub(super) struct Filter(String);
+
+impl Filter {
+    fn new(query: &str) -> Self {
+        Self(normalize(query.trim()))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn matches(&self, text: &str) -> bool {
+        self.is_empty() || normalize(text).contains(&self.0)
+    }
+}
+
+fn normalize(text: &str) -> String {
+    text.to_lowercase().replace('_', " ")
 }
 
 /// A button drawn at the top of the sections sharing its category.
@@ -67,7 +95,9 @@ pub(super) struct Action {
 /// the panel itself never needs to know the concrete types.
 pub(super) struct Section {
     category: &'static str,
-    ui: fn(&mut World, &mut egui::Ui, &TypeRegistry),
+    ui: fn(&mut World, &mut egui::Ui, &TypeRegistry, &Filter),
+    /// Whether `ui` would draw at least one row for this filter.
+    has_rows: fn(&TypeRegistry, &Filter) -> bool,
     reset: fn(&mut World),
 }
 
@@ -76,6 +106,9 @@ impl Section {
         Self {
             category,
             ui: section_ui::<T>,
+            has_rows: |registry, filter| {
+                filter.is_empty() || !visible_groups::<T>(registry, filter).is_empty()
+            },
             reset: |world| *world.resource_mut::<T>() = T::default(),
         }
     }
@@ -96,7 +129,7 @@ fn draw_panel(world: &mut World) {
     let registry = registry.read();
 
     // Taken out of the world while drawing, so each section can borrow `world` mutably.
-    world.resource_scope(|world, sections: Mut<Sections>| {
+    world.resource_scope(|world, mut sections: Mut<Sections>| {
         let ctx = ctx.get_mut();
         let screen = ctx.content_rect();
         // Like the world inspector: movable, resizable, collapsible from its title bar, and
@@ -115,38 +148,81 @@ fn draw_panel(world: &mut World) {
             egui::Align2::RIGHT_TOP,
         )
         .show(ctx, |ui| {
-            if ui.button("Reset all").clicked() {
-                for section in &sections.sections {
-                    (section.reset)(world);
+            let Sections {
+                sections,
+                actions,
+                expanded,
+                query,
+            } = &mut *sections;
+            ui.horizontal(|ui| {
+                if ui.button("Reset all").clicked() {
+                    for section in sections.iter() {
+                        (section.reset)(world);
+                    }
                 }
-            }
-            for section in &sections.sections {
-                egui::CollapsingHeader::new(egui::RichText::new(section.category).strong())
-                    .default_open(sections.expanded.contains(&section.category))
-                    .show(ui, |ui| {
-                        let actions = sections
-                            .actions
-                            .iter()
-                            .filter(|action| action.category == section.category);
-                        // Skipped when empty: an empty row still takes spacing.
-                        if actions.clone().next().is_some() {
-                            ui.horizontal_wrapped(|ui| {
-                                for action in actions {
-                                    if ui.button(action.label).clicked() {
-                                        (action.run)(world);
-                                    }
+                let search = ui.add(
+                    egui::TextEdit::singleline(query)
+                        .hint_text("Search (Esc clears)")
+                        .desired_width(f32::INFINITY),
+                );
+                // egui drops the focus on Escape: that frame is the one to catch.
+                if search.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                    query.clear();
+                }
+            });
+            let filter = Filter::new(query);
+            let everything = Filter::default();
+            for section in sections.iter_mut() {
+                let category_match = !filter.is_empty() && filter.matches(section.category);
+                // Inside a matching category, everything is shown.
+                let inner = if category_match { &everything } else { &filter };
+                let section_actions = actions.iter().filter(|action| {
+                    action.category == section.category && inner.matches(action.label)
+                });
+                if !filter.is_empty()
+                    && !category_match
+                    && section_actions.clone().next().is_none()
+                    && !(section.has_rows)(&registry, inner)
+                {
+                    continue;
+                }
+                let header =
+                    egui::CollapsingHeader::new(egui::RichText::new(section.category).strong());
+                // While searching: own fold state, all open, so the user's layout is back
+                // untouched once the search is cleared.
+                let header = if filter.is_empty() {
+                    header.default_open(expanded.contains(&section.category))
+                } else {
+                    header
+                        .id_salt((section.category, "search"))
+                        .default_open(true)
+                };
+                let draw = section.ui;
+                header.show(ui, |ui| {
+                    // Skipped when empty: an empty row still takes spacing.
+                    if section_actions.clone().next().is_some() {
+                        ui.horizontal_wrapped(|ui| {
+                            for action in section_actions {
+                                if ui.button(action.label).clicked() {
+                                    (action.run)(world);
                                 }
-                            });
-                        }
-                        (section.ui)(world, ui, &registry);
-                    });
+                            }
+                        });
+                    }
+                    draw(world, ui, &registry, inner);
+                });
             }
         });
     });
 }
 
 /// Draws `T` as a grid: one row per field (tuple structs and plain values: a single row).
-fn section_ui<T: Tunable>(world: &mut World, ui: &mut egui::Ui, registry: &TypeRegistry) {
+fn section_ui<T: Tunable>(
+    world: &mut World,
+    ui: &mut egui::Ui,
+    registry: &TypeRegistry,
+    filter: &Filter,
+) {
     let defaults = T::default();
     let options = registry
         .get_type_data::<ReflectInspectorOptions>(TypeId::of::<T>())
@@ -167,15 +243,13 @@ fn section_ui<T: Tunable>(world: &mut World, ui: &mut egui::Ui, registry: &TypeR
             let ReflectMut::Struct(fields) = target.reflect_mut() else {
                 return;
             };
-            for (g, (group, range)) in field_groups::<T>(registry, fields.field_len())
-                .into_iter()
-                .enumerate()
-            {
+            let searching = !filter.is_empty();
+            for (group, indices) in visible_groups::<T>(registry, filter) {
                 let rows = |ui: &mut egui::Ui| {
-                    egui::Grid::new(id.with(("grid", g)))
+                    egui::Grid::new(id.with(("grid", group)))
                         .num_columns(3)
                         .show(ui, |ui| {
-                            for i in range {
+                            for i in indices {
                                 let name = fields.name_at(i).unwrap_or("?").to_owned();
                                 changed |= row(
                                     ui,
@@ -191,8 +265,9 @@ fn section_ui<T: Tunable>(world: &mut World, ui: &mut egui::Ui, registry: &TypeR
                 };
                 match group {
                     Some(name) => {
+                        // Own fold state while searching, like the sections.
                         egui::CollapsingHeader::new(name)
-                            .id_salt(id.with(("group", g)))
+                            .id_salt(id.with(("group", name, searching)))
                             .default_open(true)
                             .show(ui, rows);
                     }
@@ -201,6 +276,8 @@ fn section_ui<T: Tunable>(world: &mut World, ui: &mut egui::Ui, registry: &TypeR
             }
         }
         // Newtypes like Avian's `Gravity(Vec3)`: the category title already names it.
+        // Single "value" rows: only found through their category.
+        _ if !filter.is_empty() => {}
         ReflectRef::TupleStruct(default_fields) if default_fields.field_len() == 1 => {
             let ReflectMut::TupleStruct(fields) = target.reflect_mut() else {
                 return;
@@ -268,20 +345,41 @@ fn field_options(options: Option<&InspectorOptions>, field: usize) -> &dyn Any {
         .unwrap_or(&())
 }
 
+/// `field_groups` of `T`, keeping what `filter` matches: a whole group when its title
+/// matches, else its matching fields. Empty groups are dropped; not a struct: none.
+fn visible_groups<T: Tunable>(
+    registry: &TypeRegistry,
+    filter: &Filter,
+) -> Vec<(Option<&'static str>, Vec<usize>)> {
+    let Some(info) = registry
+        .get(TypeId::of::<T>())
+        .and_then(|registration| registration.type_info().as_struct().ok())
+    else {
+        return Vec::new();
+    };
+    field_groups(info)
+        .into_iter()
+        .filter_map(|(group, range)| {
+            let indices: Vec<usize> = if group.is_some_and(|title| filter.matches(title)) {
+                range.collect()
+            } else {
+                range
+                    .filter(|&i| info.field_at(i).is_some_and(|f| filter.matches(f.name())))
+                    .collect()
+            };
+            (!indices.is_empty()).then_some((group, indices))
+        })
+        .collect()
+}
+
 /// Splits a struct's fields into consecutive groups: a field marked with
 /// `#[reflect(@Group("..."))]` starts a group, the following unmarked fields join it.
 /// Fields before the first mark form an untitled group.
-fn field_groups<T: Tunable>(
-    registry: &TypeRegistry,
-    field_count: usize,
-) -> Vec<(Option<&'static str>, Range<usize>)> {
-    let info = registry
-        .get(TypeId::of::<T>())
-        .and_then(|registration| registration.type_info().as_struct().ok());
+fn field_groups(info: &StructInfo) -> Vec<(Option<&'static str>, Range<usize>)> {
     let mut groups: Vec<(Option<&'static str>, Range<usize>)> = Vec::new();
-    for i in 0..field_count {
+    for i in 0..info.field_len() {
         let mark = info
-            .and_then(|info| info.field_at(i))
+            .field_at(i)
             .and_then(|field| field.get_attribute::<Group>())
             .map(|group| group.0);
         match groups.last_mut() {
