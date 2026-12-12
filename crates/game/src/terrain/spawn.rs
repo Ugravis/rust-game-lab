@@ -33,9 +33,10 @@ struct Radii {
 }
 
 impl Radii {
-    fn new(s: &TerrainSettings) -> Self {
-        // Half-diagonal of the square, plus a margin: the square never touches a slope.
-        let flat = s.spawn_flat_radius.max(s.spawn_size * 0.75);
+    fn new(s: &TerrainSettings, footprint: Vec2) -> Self {
+        // Half-diagonal of the area, plus a margin: it never touches a slope, whatever
+        // direction it faces.
+        let flat = s.spawn_flat_radius.max(footprint.length() * 0.55);
         Self {
             flat,
             blend: flat + s.spawn_blend,
@@ -49,8 +50,8 @@ impl Radii {
     }
 }
 
-pub(super) fn place(s: &TerrainSettings, g: &mut Grid) -> Spawn {
-    let radii = Radii::new(s);
+pub(super) fn place(s: &TerrainSettings, g: &mut Grid, footprint: Vec2) -> Spawn {
+    let radii = Radii::new(s, footprint);
     let center = find_site(s, g, &radii);
     let height = shape(s, g, &radii, center);
 

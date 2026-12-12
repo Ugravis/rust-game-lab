@@ -1,0 +1,51 @@
+// Test pickup, rigid axles front and rear: one beam per axle carries both wheels, free in
+// heave and roll. A bump on one side tilts the other wheel too; the narrower spring track
+// gives less roll stiffness than the independent variant.
+//
+// Springs sit at rest at 60 % of their travel from full droop (see the independent
+// variant). Static sprung loads per spring: 5100 N front, 4220 N rear.
+(
+    extends: "pickup_base.vehicle.ron",
+    name: "Pickup - rigid axles",
+    axles: {
+        "front": (
+            bump_height: 0.144,
+            suspension: (
+                kind: "Rigid",
+                // Beam, differential, knuckles; without the wheels.
+                axle_mass: 95,
+                roll_inertia: 25,
+                // Coil springs.
+                spring_track: 1.05,
+                spring: (
+                    travel: 0.24,
+                    rate: 34000,
+                    preload: 1830,
+                    bump_damping: 2200,
+                    rebound_damping: 4400,
+                    stop_rate: 300000,
+                    stop_damping: 3000,
+                ),
+            ),
+        ),
+        "rear": (
+            bump_height: 0.132,
+            suspension: (
+                kind: "Rigid",
+                axle_mass: 110,
+                roll_inertia: 30,
+                // Leaf springs.
+                spring_track: 1.1,
+                spring: (
+                    travel: 0.22,
+                    rate: 42000,
+                    preload: 520,
+                    bump_damping: 2600,
+                    rebound_damping: 5200,
+                    stop_rate: 300000,
+                    stop_damping: 3000,
+                ),
+            ),
+        ),
+    },
+)

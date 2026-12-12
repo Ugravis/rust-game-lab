@@ -60,10 +60,26 @@ The first build compiles Bevy and takes several minutes; later builds take secon
 | `G` | Toggle physics debug render (`dev` only) |
 | `F2` | Cycle the performance overlay: basic → detailed (physics timings) → hidden (`fps` only) |
 | `F3` | Toggle VSync (`fps` only) |
-| `F4` | Free camera ↔ map overview (orbit) (`dev` only; also in the debug panel, "Camera"). Overview: left drag rotates, right / middle / Shift + left drag pans (cursor held in place), wheel or pinch zooms. Back to free: the previous free view is restored |
-| `F5` | Reset the world: physics props back in place, camera back on the spawn (`dev` only; also in the debug panel, "Map") |
+| `F4` | Next camera mode: free → map overview (orbit) → player; the game opens in player (`dev` only; also in the shortcuts window). Overview: left drag rotates, right / middle / Shift + left drag pans (cursor held in place), wheel or pinch zooms. Back to free: the previous free view is restored |
 | `F6` | Next map: procedural terrain ↔ flat test map with metric grid (`dev` only; also in the debug panel, "Map") |
 | `F7` / `F8` | Pause / resume physics; one physics step while paused (`dev` only; also in the debug panel, "Physics clock", with a speed slider) |
+| `Shift` + `R` | Reset the world on the current map: physics props and vehicles back in place, camera back on the spawn (also in the debug panel, "Map") |
+
+Player camera (drives the active vehicle, the rigid-axle pickup at start; the test pickups wait in their bays on the spawn, sized to its content):
+
+| Input | Action |
+|---|---|
+| `Z` / `W` / up | Throttle; brakes first when rolling backwards |
+| `S` / down | Brake; reverse once nearly stopped |
+| `Q` `D` / `A` `D` / left, right | Steer |
+| `P` | Parking brake on / off |
+| `Tab` / `Shift` + `Tab` | Next / previous vehicle |
+| `V` | First ↔ third person |
+| Mouse | Look around; the view swings back after a moment, only while the vehicle moves |
+| Mouse wheel | Third-person distance |
+| `R` | Put the vehicle back on its wheels where it stands |
+
+Vehicle definitions live in `crates/game/assets/vehicles/*.vehicle.ron`; the components they reference (engines, transmissions, wheels) in its subfolders. Hot-reloaded with `dev`: editing a vehicle or one of its components rebuilds it in its bay.
 
 On macOS laptops, hold `fn` for the `F` keys.
 

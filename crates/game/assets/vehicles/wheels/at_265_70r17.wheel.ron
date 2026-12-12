@@ -1,0 +1,18 @@
+// 17 in steel rim with a 265/70 R17 all-terrain tire, mounted. Units: SI.
+(
+    mass: 38,
+    inertia: 1.5,
+    tire: (
+        radius: 0.39,
+        width: 0.27,
+        vertical_rate: 240000,
+        vertical_damping: 400,
+        slip_stiffness: 75000,
+        cornering_stiffness: 60000,
+        longitudinal_relaxation: 0.15,
+        lateral_relaxation: 0.4,
+        carcass_damping: 6000,
+        friction: 1.0,
+        rolling_resistance: 0.015,
+    ),
+)

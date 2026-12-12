@@ -11,15 +11,13 @@
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
-use super::{MapBounds, MapKind, SpawnPoint};
+use super::{MapBounds, MapKind, SpawnFootprint, SpawnPoint};
 use crate::reset::ResetTo;
 
 /// Side of the ground, in meters.
 const GROUND_SIZE: f32 = 200.0;
 /// Thickness of the ground collider, below the surface.
 const GROUND_THICKNESS: f32 = 1.0;
-/// Side of the spawn square, in meters.
-const SPAWN_SIZE: f32 = 8.0;
 /// Crate side, in meters.
 const CRATE: f32 = 0.8;
 /// Crate wall: columns × rows, centered this far in front of the spawn (towards -Z).
@@ -38,6 +36,7 @@ impl Plugin for FlatMapPlugin {
 }
 
 fn spawn(
+    footprint: Res<SpawnFootprint>,
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -85,7 +84,7 @@ fn spawn(
     commands.insert_resource(SpawnPoint {
         position: Vec3::ZERO,
         facing: Vec3::NEG_Z,
-        size: SPAWN_SIZE,
+        size: footprint.0,
     });
     // Square centered on the origin: its corners lie at half the diagonal.
     commands.insert_resource(MapBounds {

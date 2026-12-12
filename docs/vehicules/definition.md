@@ -6,7 +6,7 @@ Les familles et options sont dans [familles.md](familles.md), les liaisons dans 
 
 ## 1. Ce qu'un véhicule déclare
 
-Une définition est une donnée (asset), pas du code. Elle peut hériter d'une autre et n'en surcharger qu'une partie (même mécanique, autre apparence ; même base, autre empattement…).
+Une définition est une donnée (asset), pas du code. Elle peut hériter d'une autre et n'en surcharger qu'une partie (même mécanique, autre apparence ; même base, autre empattement…). Les organes interchangeables (moteur, transmission, roue) sont des fichiers à part, référencés par chemin : un même moteur sert à plusieurs véhicules, et un véhicule peut en changer ou en surcharger quelques valeurs.
 
 ### 1.1 Structure
 

@@ -1,0 +1,58 @@
+// Test pickup, shared by its suspension variants: about 2.2 t, 3.2 m wheelbase, rear-wheel
+// drive. Not spawnable alone: the variants add the suspensions.
+//
+// Chassis frame: x right, y up, -z forward. Origin between the axles, near the wheel
+// centers' height at rest. Units: SI, rpm, degrees where named `_deg`.
+// First values from typical full-size pickup data, to refine on the test bench.
+(
+    name: "Pickup",
+    chassis: (
+        mass: 1900,
+        // Pitch (x), yaw (y), roll (z), kg·m².
+        inertia: [3400, 3700, 750],
+        // 55 % of the sprung mass on the front axle, 0.8 m above the ground.
+        center_of_mass: [0, 0.42, -0.15],
+        drag_area: 1.4,
+        body: [
+            // Ladder frame.
+            (center: [0, 0.15, 0.1], size: [0.9, 0.2, 5.0]),
+            // Hood.
+            (center: [0, 0.62, -1.75], size: [1.85, 0.75, 1.6]),
+            // Cab.
+            (center: [0, 0.88, -0.15], size: [1.85, 1.3, 1.6]),
+            // Bed.
+            (center: [0, 0.6, 1.75], size: [1.85, 0.7, 2.2]),
+        ],
+    ),
+    // Left seat, 1.6 m above the ground.
+    driver_eye: [-0.4, 1.22, -0.2],
+    axles: {
+        "front": (
+            position: -1.6,
+            track: 1.68,
+            steered: true,
+            driven: false,
+            brake_torque: 2600,
+            handbrake_torque: 0,
+            wheel: "wheels/at_265_70r17.wheel.ron",
+        ),
+        "rear": (
+            position: 1.6,
+            track: 1.68,
+            steered: false,
+            driven: true,
+            brake_torque: 1600,
+            handbrake_torque: 2200,
+            wheel: "wheels/at_265_70r17.wheel.ron",
+        ),
+    },
+    steering: (
+        // Virtual center wheel; the inner wheel turns more (Ackermann).
+        max_angle_deg: 32,
+        rate: 2.0,
+        return_rate: 3.0,
+    ),
+    // Components: data files of their own, shared between vehicles.
+    engine: "engines/v6_3l5_petrol.engine.ron",
+    transmission: "transmissions/auto_8.transmission.ron",
+)

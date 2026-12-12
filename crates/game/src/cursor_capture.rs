@@ -28,6 +28,7 @@ impl Plugin for CursorCapturePlugin {
             .insert_resource(CaptureOnClick(true))
             .init_resource::<CursorHeld>()
             .init_resource::<PointerOverExternalUi>()
+            .init_resource::<KeyboardOverExternalUi>()
             .add_systems(Startup, spawn_crosshair)
             .add_observer(capture_on_scene_click)
             .add_systems(
@@ -66,6 +67,11 @@ pub struct CursorHeld(pub bool);
 /// never depends on them. `true` means a click belongs to that UI, not to the scene.
 #[derive(Resource, Default, PartialEq)]
 pub struct PointerOverExternalUi(pub bool);
+
+/// Same as [`PointerOverExternalUi`] for the keyboard: `true` while that UI takes the keys
+/// (a text field has the focus). Game shortcuts stay quiet then.
+#[derive(Resource, Default, PartialEq)]
+pub struct KeyboardOverExternalUi(pub bool);
 
 /// Run condition for gameplay systems that need the captured mouse.
 pub fn is_captured(captured: Res<CursorCaptured>) -> bool {

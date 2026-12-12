@@ -22,7 +22,7 @@ use bevy::prelude::*;
 use bevy::tasks::futures::check_ready;
 use bevy::tasks::{AsyncComputeTaskPool, Task};
 
-use crate::maps::{MapBounds, MapKind, SpawnPoint};
+use crate::maps::{MapBounds, MapKind, SpawnFootprint, SpawnPoint};
 use crate::tunables::{Group, TunablesAppExt};
 use generate::TerrainData;
 pub use view::{ColorMode, ViewLegend};
@@ -147,10 +147,8 @@ pub struct TerrainSettings {
     pub color_variation: f32,
 
     #[reflect(@Group("Spawn"))]
-    /// Side of the spawn square, drawn on the ground.
-    #[cfg_attr(feature = "dev", inspector(min = 2.0, max = 50.0, suffix = " m"))]
-    pub spawn_size: f32,
-    /// Radius of the flat plateau around the spawn (at least the square's corners).
+    /// Radius of the flat plateau around the spawn (at least the spawn area's corners,
+    /// see [`SpawnFootprint`]).
     #[cfg_attr(feature = "dev", inspector(min = 2.0, max = 50.0, suffix = " m"))]
     pub spawn_flat_radius: f32,
     /// Width of the fade from the plateau back to the natural terrain.
@@ -195,7 +193,6 @@ impl Default for TerrainSettings {
             detail_scale: 10.0,
             grid_jitter: 0.35,
             color_variation: 0.06,
-            spawn_size: 8.0,
             spawn_flat_radius: 10.0,
             spawn_blend: 20.0,
             spawn_max_slope: 25.0,
@@ -312,12 +309,13 @@ fn spawn_entities(
 fn request_generation(
     settings: Res<TerrainSettings>,
     view: Res<TerrainView>,
+    footprint: Res<SpawnFootprint>,
     mut generation: ResMut<Generation>,
 ) {
     if generation.task.is_some() {
         generation.outdated = true;
     } else {
-        generation.task = Some(spawn_task(&settings, &view));
+        generation.task = Some(spawn_task(&settings, &view, footprint.0));
     }
 }
 
@@ -327,14 +325,20 @@ fn cancel_generation(mut generation: ResMut<Generation>, mut legend: ResMut<View
     *legend = ViewLegend::default();
 }
 
-fn spawn_task(settings: &TerrainSettings, view: &TerrainView) -> Task<TerrainData> {
+fn spawn_task(
+    settings: &TerrainSettings,
+    view: &TerrainView,
+    footprint: Vec2,
+) -> Task<TerrainData> {
     let (settings, view) = (settings.clone(), view.clone());
-    AsyncComputeTaskPool::get().spawn(async move { generate::generate(&settings, &view) })
+    AsyncComputeTaskPool::get()
+        .spawn(async move { generate::generate(&settings, &view, footprint) })
 }
 
 fn finish_generation(
     settings: Res<TerrainSettings>,
     view: Res<TerrainView>,
+    footprint: Res<SpawnFootprint>,
     mut generation: ResMut<Generation>,
     terrain: Single<(Entity, &MeshMaterial3d<StandardMaterial>), With<Terrain>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
@@ -352,7 +356,9 @@ fn finish_generation(
     let Some(data) = check_ready(task) else {
         return;
     };
-    generation.task = generation.outdated.then(|| spawn_task(&settings, &view));
+    generation.task = generation
+        .outdated
+        .then(|| spawn_task(&settings, &view, footprint.0));
     generation.outdated = false;
 
     let (terrain, material) = *terrain;
@@ -393,9 +399,12 @@ fn finish_generation(
         facing: data.spawn.facing,
         size: data.spawn_size,
     };
-    // Mutated in place when present: "added" means a new map, "changed" a regeneration.
+    // Mutated in place when present: "added" means a new map, "changed" a moved spawn. A
+    // regeneration that does not move it (colors, contours) changes nothing.
     match spawn_point {
-        Some(mut current) => *current = spawn,
+        Some(mut current) => {
+            current.set_if_neq(spawn);
+        }
         None => commands.insert_resource(spawn),
     }
     // Square map centered on the origin: its corners lie at half the diagonal.
@@ -404,7 +413,9 @@ fn finish_generation(
         radius: data.size * 0.5 * std::f32::consts::SQRT_2,
     };
     match bounds {
-        Some(mut current) => *current = new_bounds,
+        Some(mut current) => {
+            current.set_if_neq(new_bounds);
+        }
         None => commands.insert_resource(new_bounds),
     }
 }

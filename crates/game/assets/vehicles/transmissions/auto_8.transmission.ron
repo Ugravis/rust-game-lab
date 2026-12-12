@@ -1,0 +1,19 @@
+// 8-speed automatic with torque converter. Units: rpm, s.
+(
+    converter: (
+        stall_rpm: 2300,
+        max_torque_ratio: 2.0,
+        coupling_speed_ratio: 0.85,
+    ),
+    gearbox: (
+        forward: [4.71, 3.14, 2.11, 1.67, 1.29, 1.00, 0.84, 0.67],
+        reverse: 3.30,
+        final_drive: 3.55,
+        efficiency: 0.88,
+        // [light throttle, full throttle]. Downshifts stay below upshift ÷ largest step
+        // (1.5): no hunting.
+        upshift_rpm: [2200, 5300],
+        downshift_rpm: [1100, 2800],
+        shift_delay: 0.4,
+    ),
+)

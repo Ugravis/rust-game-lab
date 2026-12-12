@@ -51,6 +51,7 @@ impl<T: Resource<Mutability = Mutable> + Reflect + Default + GetTypeRegistration
 
 pub trait TunablesAppExt {
     /// Inserts `T` (unless already present) and lists it in the debug panel under `category`.
+    /// One resource per category (checked in `dev` builds).
     fn register_tunable<T: Tunable>(&mut self, category: &'static str) -> &mut Self;
 
     /// Adds a button at the top of `category`'s section, running `action` when clicked.
@@ -75,7 +76,6 @@ impl TunablesAppExt for App {
             self.register_type::<T>();
             self.world_mut()
                 .get_resource_or_init::<panel::Sections>()
-                .sections
                 .push(panel::Section::new::<T>(category));
         }
         #[cfg(not(feature = "dev"))]

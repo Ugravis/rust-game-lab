@@ -2878,6 +2878,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
+name = "dynamics"
+version = "0.1.0"
+dependencies = [
+ "glam",
+]
+
+[[package]]
 name = "ecolor"
 version = "0.36.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3289,6 +3296,7 @@ dependencies = [
  "fastnoise-lite",
  "ron",
  "serde",
+ "vehicle",
 ]
 
 [[package]]
@@ -6552,6 +6560,17 @@ name = "vec_map"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1bddf1187be692e79c5ffeab891132dfb0f236ed36a43c7ed39f1165ee20191"
+
+[[package]]
+name = "vehicle"
+version = "0.1.0"
+dependencies = [
+ "avian3d",
+ "bevy",
+ "dynamics",
+ "ron",
+ "serde",
+]
 
 [[package]]
 name = "vello_common"

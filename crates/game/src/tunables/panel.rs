@@ -104,6 +104,19 @@ pub(super) struct Section {
     reset: fn(&mut World),
 }
 
+impl Sections {
+    /// Adds a section. One resource per category: the section's fold state, presets and
+    /// actions are keyed by its category, and egui ids by its title.
+    pub(super) fn push(&mut self, section: Section) {
+        assert!(
+            self.sections.iter().all(|s| s.category != section.category),
+            "tunable category \"{}\" already used: give each resource its own",
+            section.category
+        );
+        self.sections.push(section);
+    }
+}
+
 impl Section {
     pub(super) fn new<T: Tunable>(category: &'static str) -> Self {
         Self {
