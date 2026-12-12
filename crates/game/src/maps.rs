@@ -8,7 +8,9 @@
 //!
 //! To switch maps, edit [`SelectedMap`] (debug panel, "Map" section): the state follows.
 
-mod flat;
+mod course;
+pub mod grid;
+mod test_lab;
 
 use bevy::prelude::*;
 
@@ -21,12 +23,12 @@ impl Plugin for MapsPlugin {
         app.init_state::<MapKind>()
             .init_resource::<SpawnFootprint>()
             .register_tunable::<SelectedMap>("Map")
-            .add_plugins(flat::FlatMapPlugin)
+            .add_plugins((grid::GridMaterialPlugin, test_lab::TestLabMapPlugin))
             .add_systems(
                 Update,
                 apply_selection.run_if(resource_changed::<SelectedMap>),
             );
-        for map in [MapKind::Terrain, MapKind::Flat] {
+        for map in [MapKind::Terrain, MapKind::TestLab] {
             app.add_systems(OnExit(map), remove_map_resources);
         }
     }
@@ -37,8 +39,8 @@ pub enum MapKind {
     /// Procedural terrain (see [`crate::terrain`]).
     #[default]
     Terrain,
-    /// Flat grey ground with a metric grid: neutral ground for physics and vehicle tests.
-    Flat,
+    /// Flat ground with vehicle test stations (see [`test_lab`]).
+    TestLab,
 }
 
 impl MapKind {
@@ -49,8 +51,8 @@ impl MapKind {
     )]
     pub fn next(self) -> Self {
         match self {
-            Self::Terrain => Self::Flat,
-            Self::Flat => Self::Terrain,
+            Self::Terrain => Self::TestLab,
+            Self::TestLab => Self::Terrain,
         }
     }
 }

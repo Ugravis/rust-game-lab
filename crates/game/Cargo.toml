@@ -30,6 +30,8 @@ vehicle = { workspace = true }
 # Tunable presets (`dev`): RON files read and written through reflection.
 ron = { workspace = true, optional = true }
 serde = { workspace = true, optional = true }
+ttf-parser = { workspace = true }
+lyon_tessellation = { workspace = true }
 
 [lints]
 workspace = true

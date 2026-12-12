@@ -61,7 +61,7 @@ The first build compiles Bevy and takes several minutes; later builds take secon
 | `F2` | Cycle the performance overlay: basic → detailed (physics timings) → hidden (`fps` only) |
 | `F3` | Toggle VSync (`fps` only) |
 | `F4` | Next camera mode: free → map overview (orbit) → player; the game opens in player (`dev` only; also in the shortcuts window). Overview: left drag rotates, right / middle / Shift + left drag pans (cursor held in place), wheel or pinch zooms. Back to free: the previous free view is restored |
-| `F6` | Next map: procedural terrain ↔ flat test map with metric grid (`dev` only; also in the debug panel, "Map") |
+| `F6` | Next map: procedural terrain ↔ test lab (vehicle test stations, metric grid) (`dev` only; also in the debug panel, "Map") |
 | `F7` / `F8` | Pause / resume physics; one physics step while paused (`dev` only; also in the debug panel, "Physics clock", with a speed slider) |
 | `Shift` + `R` | Reset the world on the current map: physics props and vehicles back in place, camera back on the spawn (also in the debug panel, "Map") |
 
@@ -88,7 +88,7 @@ On macOS laptops, hold `fn` for the `F` keys.
 
 | Feature | Content | Shipped |
 |---|---|---|
-| `dev` | Dynamic linking, asset hot-reload, world inspector, debug panel (live tunables, terrain settings, map, camera mode, world reset, physics clock), physics debug render, wireframe, flat map grid | Never |
+| `dev` | Dynamic linking, asset hot-reload, world inspector, debug panel (live tunables, terrain settings, map, camera mode, world reset, physics clock), physics debug render, wireframe | Never |
 | `fps` | Performance overlay: FPS, frame time stats and graph, visible triangles, entities, CPU / RAM (not with `dev`), physics timings; VSync toggle | No |
 
 ## Project structure
