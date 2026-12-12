@@ -40,6 +40,7 @@ fn main() -> AppExit {
         maps::MapsPlugin,
         sandbox::SandboxPlugin,
         terrain::TerrainPlugin,
+        vehicle::VehiclePlugin,
     ));
 
     #[cfg(any(feature = "dev", feature = "fps"))]

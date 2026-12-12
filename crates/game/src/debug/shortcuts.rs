@@ -60,7 +60,7 @@ fn draw_shortcuts(
 
                 ui.label("Camera (F4)");
                 ui.horizontal(|ui| {
-                    for mode in variants(CameraMode::default(), CameraMode::toggled) {
+                    for mode in variants(CameraMode::Free, CameraMode::next) {
                         ui.selectable_value(&mut camera_mode, mode, format!("{mode:?}"));
                     }
                 });

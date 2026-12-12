@@ -56,7 +56,12 @@ Règles :
 - Pas de dépendance circulaire. `coupling` et `mechanism` dépendent de `vehicle`, jamais l'inverse : `vehicle` expose des composants et des ensembles de systèmes sur lesquels ils se branchent.
 - La présentation n'écrit jamais dans un composant de simulation.
 
-Existant ✅ (un seul crate `game`) : `terrain`, `camera` (libre, vue d'ensemble), `tunables` + `debug`, `maps`, `environment`, `sandbox`. On découpe au premier besoin réel de partage (**D7**).
+Existant ✅ :
+- crate `game` : `terrain`, `camera` (libre, vue d'ensemble, joueur), `tunables` + `debug`, `maps`, `environment`, `sandbox` ;
+- crate `dynamics` (sans ECS) : pneu, ressort, rotation de roue, suspensions indépendante et à essieu rigide, transmission de base (moteur, convertisseur, boîte automatique, différentiels ouverts), direction d'Ackermann, train roulant en sous-pas ; bancs d'essai sans affichage ;
+- crate `vehicle` : définitions RON avec héritage et composants partagés (moteurs, transmissions, roues : fichiers référencés, surchargeables), création, requête de sol par rayon, simulation, commandes, affichage mécanique.
+
+Les autres crates seront créés à leur premier besoin (**D7**).
 
 ## 4. Ordonnancement d'un pas
 
@@ -127,13 +132,13 @@ Voir [vehicules/liaisons.md](vehicules/liaisons.md).
 
 | # | Décision | Recommandation | Quand |
 |---|---|---|---|
-| D1 | Modèle de pneu : glissement à brosse ou formule empirique simplifiée | Brosse, plus lisible et réglable | Prototype du premier véhicule |
-| D2 | Essieu rigide : état intégré par notre code, ou corps Avian articulé | État intégré (débattement + roulis) | Prototype 6x6 sur rochers |
+| D1 | Modèle de pneu : glissement à brosse ou formule empirique simplifiée | **Décidé** : courbe à brosse appliquée à la déflexion de l'empreinte (relaxation), ce qui tient le véhicule à l'arrêt sans cas particulier | ✅ |
+| D2 | Essieu rigide : état intégré par notre code, ou corps Avian articulé | **Décidé** : état intégré (débattement + roulis) | ✅ |
 | D3 | Articulé : deux corps + articulation, ou un corps à points de contact mobiles | Deux corps (masses voisines, vrais vérins) | Arrivée de la chargeuse |
 | D4 | Arrimage : articulation fixe ou suivi cinématique | Articulation fixe d'abord | Arrivée du porte-engins |
 | D5 | Pièces mobiles lourdes : corps articulés ou pièces pilotées avec réactions | Prototype avant la pelle | Avant la pelle |
 | D6 | Périmètre | **Décidé** : tous les véhicules, routiers compris. Une berline et un 4x4 partagent les mêmes briques, réglées différemment ; aucune famille n'a de code propre | ✅ |
-| D7 | Moment du découpage du crate `game` | Au premier besoin de partage | Première fonctionnalité |
+| D7 | Moment du découpage du crate `game` | **Décidé** : au premier besoin réel ; `dynamics` et `vehicle` créés avec les véhicules de test | ✅ |
 | D8 | Internationalisation | Plus tard | Quand l'interface grandit |
 
 ## 12. Ordre des dépendances (pas une feuille de route)

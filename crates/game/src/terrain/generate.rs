@@ -56,7 +56,8 @@ pub struct TerrainData {
     pub water_level: f32,
     pub size: f32,
     pub spawn: Spawn,
-    pub spawn_size: f32,
+    /// Spawn area (x across the facing, y along it), m.
+    pub spawn_size: Vec2,
 }
 
 /// Grid samples, row-major with z outer: `[z * n + x]`.
@@ -77,10 +78,11 @@ impl Grid {
     }
 }
 
-pub fn generate(s: &TerrainSettings, view: &TerrainView) -> TerrainData {
+/// `footprint`: spawn area to keep flat (x across the facing, y along it), m.
+pub fn generate(s: &TerrainSettings, view: &TerrainView, footprint: Vec2) -> TerrainData {
     let mut grid = build_grid(s);
     // Edits the heights: must run before the mesh and collider are built.
-    let spawn = spawn::place(s, &mut grid);
+    let spawn = spawn::place(s, &mut grid, footprint);
     let top = grid.heights.iter().copied().fold(f32::MIN, f32::max) - s.water_level;
     let mesh = build_mesh(s, &grid, view, top);
     let contours = view
@@ -95,7 +97,7 @@ pub fn generate(s: &TerrainSettings, view: &TerrainView) -> TerrainData {
         water_level: s.water_level,
         size: grid.size,
         spawn,
-        spawn_size: s.spawn_size,
+        spawn_size: footprint,
     }
 }
 

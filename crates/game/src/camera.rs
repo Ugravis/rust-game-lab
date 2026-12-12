@@ -1,9 +1,11 @@
-//! Camera controllers. One camera, two modes ([`CameraMode`], debug panel "Camera"):
+//! Camera controllers. One camera, three modes ([`CameraMode`], debug panel "Camera"):
 //! - [`CameraMode::Free`]: free-fly, FPS-style mouse look, cursor captured (below).
 //! - [`CameraMode::Orbit`]: turns around a focus point, cursor free (see [`orbit`]).
+//! - [`CameraMode::Player`]: drives the active vehicle, first or third person, cursor
+//!   captured (see [`player`]). The keyboard drives only in this mode.
 //!
 //! Orbit is the map overview: switching to it frames the whole map ([`MapBounds`]).
-//! Switching back returns to the free view left when entering orbit.
+//! Switching back to free returns to the free view left when leaving it.
 //!
 //! Free-fly controller:
 //! Bevy ships `FreeCameraPlugin` (feature `free_camera`), but it does not fit our needs:
@@ -22,14 +24,20 @@ use bevy::input::mouse::{
     AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollPixelsPerLine,
 };
 use bevy::prelude::*;
+use vehicle::VehicleInputEnabled;
 
-use crate::cursor_capture::{CaptureOnClick, CursorCaptured, CursorHeld, is_captured};
+use crate::cursor_capture::{
+    CaptureOnClick, CursorCaptured, CursorHeld, PointerOverExternalUi, is_captured,
+};
 use crate::maps::MapBounds;
+use crate::reset::ResetWorld;
 use crate::tunables::TunablesAppExt;
 
 mod orbit;
+mod player;
 
 pub use orbit::OrbitCamera;
+pub use player::PlayerCamera;
 
 /// Orbit distance when the map has no bounds yet (still generating), in meters.
 const DEFAULT_FOCUS_DISTANCE: f32 = 30.0;
@@ -43,6 +51,7 @@ impl Plugin for CameraPlugin {
             .add_systems(
                 Update,
                 (
+                    reset_camera.run_if(on_message::<ResetWorld>),
                     apply_mode.run_if(resource_changed::<CameraMode>),
                     // Controllers follow the *applied* mode: a request written mid-frame,
                     // after `apply_mode`, must not run a controller that was not set up.
@@ -51,29 +60,35 @@ impl Plugin for CameraPlugin {
                         resource_equals(ActiveCameraMode(CameraMode::Free)).and_then(is_captured),
                     ),
                     orbit::systems().run_if(resource_equals(ActiveCameraMode(CameraMode::Orbit))),
+                    player::systems().run_if(resource_equals(ActiveCameraMode(CameraMode::Player))),
                 )
                     .chain(),
-            );
+            )
+            .add_plugins(player::plugin);
     }
 }
 
 #[derive(Resource, Reflect, Default, Clone, Copy, PartialEq, Eq, Debug)]
 #[reflect(Resource)]
 pub enum CameraMode {
-    #[default]
     Free,
     Orbit,
+    /// Drives the active vehicle. The game starts in it.
+    #[default]
+    Player,
 }
 
 impl CameraMode {
+    /// Next mode, in declaration order, wrapping around.
     #[cfg_attr(
         not(feature = "dev"),
         expect(dead_code, reason = "only the dev camera key uses it")
     )]
-    pub fn toggled(self) -> Self {
+    pub fn next(self) -> Self {
         match self {
             Self::Free => Self::Orbit,
-            Self::Orbit => Self::Free,
+            Self::Orbit => Self::Player,
+            Self::Player => Self::Free,
         }
     }
 }
@@ -83,8 +98,19 @@ impl CameraMode {
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
 pub struct ActiveCameraMode(pub CameraMode);
 
-/// Hands the cursor to the new mode. Orbit: parks the free view and frames the map.
-/// Free: back to the parked view.
+/// World reset: back to the mode and view the game opens in, behind the vehicle.
+fn reset_camera(
+    mut mode: ResMut<CameraMode>,
+    mut view: ResMut<player::PlayerView>,
+    mut player: Single<&mut PlayerCamera>,
+) {
+    mode.set_if_neq(CameraMode::default());
+    view.set_if_neq(default());
+    player.recenter();
+}
+
+/// Hands the cursor to the new mode. Leaving free: parks the free view. Orbit: frames the
+/// map. Free: back to the parked view. Player: view centered, keyboard to the vehicle.
 fn apply_mode(
     mode: Res<CameraMode>,
     mut active: ResMut<ActiveCameraMode>,
@@ -92,33 +118,45 @@ fn apply_mode(
     mut captured: ResMut<CursorCaptured>,
     mut capture_on_click: ResMut<CaptureOnClick>,
     mut held: ResMut<CursorHeld>,
-    camera: Single<(&mut Transform, &mut FreeCamera, &mut OrbitCamera)>,
+    mut driving: ResMut<VehicleInputEnabled>,
+    camera: Single<(
+        &mut Transform,
+        &mut FreeCamera,
+        &mut OrbitCamera,
+        &mut PlayerCamera,
+    )>,
 ) {
     // Also runs when the request is rewritten with the same mode: nothing to do then.
     if active.0 == *mode && !mode.is_added() {
         return;
     }
+    let previous = active.0;
     active.0 = *mode;
-    let (mut transform, mut free, mut orbit) = camera.into_inner();
+    let (mut transform, mut free, mut orbit, mut player) = camera.into_inner();
     let orbiting = *mode == CameraMode::Orbit;
     // Orbit drags need the cursor: clicks on the scene must not capture it.
     capture_on_click.set_if_neq(CaptureOnClick(!orbiting));
     captured.set_if_neq(CursorCaptured(!orbiting));
     // A drag interrupted by the switch must not leave the cursor locked.
     held.set_if_neq(CursorHeld(false));
-    if orbiting {
+    driving.set_if_neq(VehicleInputEnabled(*mode == CameraMode::Player));
+    if previous == CameraMode::Free && *mode != CameraMode::Free {
         free.parked = Some(*transform);
-        match bounds {
+    }
+    match *mode {
+        CameraMode::Orbit => match bounds {
             Some(bounds) => orbit.frame(bounds.center, bounds.radius),
             None => orbit
                 .orbit_around(transform.translation + transform.forward() * DEFAULT_FOCUS_DISTANCE),
+        },
+        CameraMode::Free => {
+            // `None` at startup (never left): the camera stays put.
+            if let Some(parked) = free.parked.take() {
+                *transform = parked;
+            }
+            free.resync();
         }
-    } else {
-        // `None` at startup (never orbited): the camera stays put.
-        if let Some(parked) = free.parked.take() {
-            *transform = parked;
-        }
-        free.resync();
+        CameraMode::Player => player.recenter(),
     }
 }
 
@@ -193,11 +231,12 @@ fn look(motion: Res<AccumulatedMouseMotion>, mut query: Query<(&mut Transform, &
 fn adjust_speed(
     scroll: Res<AccumulatedMouseScroll>,
     pixels_per_line: Res<MouseScrollPixelsPerLine>,
+    over_ui: Res<PointerOverExternalUi>,
     mut query: Query<&mut FreeCamera>,
 ) {
     // Trackpads report pixels, mouse wheels report lines: Bevy converts to lines for us.
     let steps = scroll.to_lines(&pixels_per_line).delta.y;
-    if steps == 0.0 {
+    if steps == 0.0 || over_ui.0 {
         return;
     }
     for mut cam in &mut query {

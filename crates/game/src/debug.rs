@@ -3,7 +3,9 @@
 //! - `dev`: world inspector, shortcuts window (see [`shortcuts`]), UI zoom (see
 //!   [`ui_zoom`]), debug panel (see [`crate::tunables`]), physics debug render,
 //!   wireframe and colliders (panel, "Wireframe" and "Physics view" sections), physics clock (see [`physics_clock`]), and the
-//!   debug keys: `F1` UI, `F4` camera mode, `F5` reset, `F6` map, `F7` terrain colors, `G` physics render.
+//!   debug keys: `F1` UI, `F4` camera mode (free, orbit, player), `F6` map, `F7` terrain colors, `G` physics render.
+//!   While the cursor is captured, egui gets no keyboard: the keys belong to the game
+//!   (`Tab` switches vehicles, it must not cycle the panels' focus).
 //! - `fps`: performance overlay (see [`perf`]), also usable in release builds.
 
 use bevy::prelude::*;
@@ -42,10 +44,13 @@ mod dev {
     use bevy::prelude::*;
     use bevy::render::RenderPlugin;
     use bevy::render::settings::{WgpuFeatures, WgpuSettings};
-    use bevy_inspector_egui::bevy_egui::{EguiPlugin, input::EguiWantsInput};
+    use bevy_inspector_egui::bevy_egui::{
+        EguiInput, EguiPlugin, EguiPreUpdateSet, input::EguiWantsInput,
+    };
+    use bevy_inspector_egui::egui;
 
     use crate::camera::CameraMode;
-    use crate::cursor_capture::PointerOverExternalUi;
+    use crate::cursor_capture::{CursorCaptured, KeyboardOverExternalUi, PointerOverExternalUi};
     use crate::maps::SelectedMap;
     use crate::reset::ResetWorld;
     use crate::terrain::TerrainView;
@@ -81,7 +86,7 @@ mod dev {
         .register_tunable::<WireframeConfig>("Wireframe")
         // Collider outlines (Avian's gizmos). Off at startup: gizmos are not free.
         .register_tunable::<PhysicsView>("Physics view")
-        .add_tunable_action("Map", "Reset world (F5)", |world| {
+        .add_tunable_action("Map", "Reset world (Shift+R)", |world| {
             world.write_message(ResetWorld);
         })
         .add_systems(
@@ -92,12 +97,18 @@ mod dev {
                 cycle_color_mode,
                 apply_physics_view.run_if(resource_changed::<PhysicsView>),
                 cycle_map,
-                reset_world,
                 toggle_camera_mode,
             ),
         )
         // egui computes `EguiWantsInput` in `PostUpdate`; copying it in `Last` makes it
         // available to the next frame's picking (`PreUpdate`), where clicks are handled.
+        .add_systems(
+            PreUpdate,
+            withhold_keyboard_from_egui
+                .after(EguiPreUpdateSet::ProcessInput)
+                .before(EguiPreUpdateSet::BeginPass)
+                .run_if(resource_equals(CursorCaptured(true))),
+        )
         .add_systems(Last, report_egui_pointer);
     }
 
@@ -143,22 +154,31 @@ mod dev {
         }
     }
 
-    /// `F4`: free ↔ orbit camera.
+    /// `F4`: next camera mode (free → orbit → player).
     fn toggle_camera_mode(keys: Res<ButtonInput<KeyCode>>, mut mode: ResMut<CameraMode>) {
         if keys.just_pressed(KeyCode::F4) {
-            *mode = mode.toggled();
+            *mode = mode.next();
         }
     }
 
-    /// `F5`: reset the world (bodies, camera).
-    fn reset_world(keys: Res<ButtonInput<KeyCode>>, mut reset: MessageWriter<ResetWorld>) {
-        if keys.just_pressed(KeyCode::F5) {
-            reset.write(ResetWorld);
+    /// Cursor captured: the keyboard drives the game. Keys and text never reach egui
+    /// (no focus cycling on `Tab`, no typing into a field left focused).
+    fn withhold_keyboard_from_egui(mut inputs: Query<&mut EguiInput>) {
+        for mut input in &mut inputs {
+            input
+                .0
+                .events
+                .retain(|event| !matches!(event, egui::Event::Key { .. } | egui::Event::Text(_)));
         }
     }
 
     /// Bridges egui to the cursor capture module, which must not depend on egui.
-    fn report_egui_pointer(egui: Res<EguiWantsInput>, mut over_ui: ResMut<PointerOverExternalUi>) {
+    fn report_egui_pointer(
+        egui: Res<EguiWantsInput>,
+        mut over_ui: ResMut<PointerOverExternalUi>,
+        mut typing: ResMut<KeyboardOverExternalUi>,
+    ) {
+        typing.set_if_neq(KeyboardOverExternalUi(egui.wants_keyboard_input()));
         // Includes `is_pointer_over_area`, which stays true while a button is held (unlike
         // `wants_pointer_input`, the flag egui's picking block relies on), and
         // `is_using_pointer`, which covers resize handles outside the window rect.
