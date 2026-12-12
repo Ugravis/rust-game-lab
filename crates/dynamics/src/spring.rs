@@ -1,5 +1,18 @@
 //! Suspension spring and damper, with its end stops.
 
+/// Extension speed over which a spring's dry friction builds up to its full value, m/s:
+/// a stiff but smooth stand-in for stick-slip, stable at the running gear's substeps.
+const FRICTION_SPEED: f32 = 0.02;
+
+/// What the spring is: the physics reads only the numbers, the display draws the kind.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpringKind {
+    #[default]
+    Coil,
+    /// Leaf pack: located by its own eyes, with dry friction between the leaves.
+    Leaf,
+}
+
 /// A spring and a damper between a chassis mount and a moving part, along one axis.
 ///
 /// Extension: 0 at full bump (part against the chassis), `travel` at full droop. Beyond
@@ -20,6 +33,9 @@ pub struct SpringParams {
     pub stop_rate: f32,
     /// Damping of the stops, N·s/m. Keeps them from bouncing.
     pub stop_damping: f32,
+    /// Dry friction opposing the motion, N (leaf packs: friction between the leaves).
+    pub friction: f32,
+    pub kind: SpringKind,
 }
 
 impl SpringParams {
@@ -32,7 +48,8 @@ impl SpringParams {
         } else {
             self.bump_damping
         };
-        let mut force = spring - damping * rate;
+        let friction = self.friction * (rate / FRICTION_SPEED).clamp(-1.0, 1.0);
+        let mut force = spring - damping * rate - friction;
         if extension < 0.0 {
             force += -extension * self.stop_rate - rate * self.stop_damping;
         } else if extension > self.travel {
@@ -59,6 +76,8 @@ mod tests {
         rebound_damping: 4_000.0,
         stop_rate: 300_000.0,
         stop_damping: 3_000.0,
+        friction: 0.0,
+        kind: SpringKind::Coil,
     };
 
     #[test]
@@ -72,6 +91,20 @@ mod tests {
         let base = SPRING.force(0.1, 0.0);
         assert!((SPRING.force(0.1, -0.1) - (base + 200.0)).abs() < 1e-3);
         assert!((SPRING.force(0.1, 0.1) - (base - 400.0)).abs() < 1e-3);
+    }
+
+    #[test]
+    fn friction_opposes_motion_and_saturates() {
+        let leaf = SpringParams {
+            friction: 500.0,
+            ..SPRING
+        };
+        let base = SPRING.force(0.1, 0.0);
+        assert_eq!(leaf.force(0.1, 0.0), base, "no friction at rest");
+        // Compressing: friction adds to the spring; extending: it subtracts.
+        let fast = 1.0;
+        assert!((leaf.force(0.1, -fast) - SPRING.force(0.1, -fast) - 500.0).abs() < 1e-2);
+        assert!((leaf.force(0.1, fast) - SPRING.force(0.1, fast) + 500.0).abs() < 1e-2);
     }
 
     #[test]

@@ -31,13 +31,30 @@ pub struct TireParams {
     pub lateral_relaxation: f32,
     /// Damping of the patch deflection, N·s/m. Settles the carcass spring at rest.
     pub carcass_damping: f32,
-    /// Peak friction coefficient on the reference ground.
+    /// Peak friction coefficient on the reference ground, at the reference load.
     pub friction: f32,
+    /// Load at which the tire grips with `friction`, N.
+    pub reference_load: f32,
+    /// Grip lost per unit of load above the reference: the friction coefficient is
+    /// `friction × (1 − load_sensitivity × (load / reference_load − 1))`, within bounds.
+    /// A heavier loaded tire grips more in total, but less per newton: the axle carrying
+    /// the most load transfer loses grip first.
+    pub load_sensitivity: f32,
     /// Rolling resistance coefficient: resisting torque = coefficient × load × radius.
     pub rolling_resistance: f32,
 }
 
+/// Bounds of the load sensitivity's factor on the friction coefficient.
+const LOAD_FACTOR_RANGE: (f32, f32) = (0.5, 1.5);
+
 impl TireParams {
+    /// Friction coefficient under `load` (N).
+    pub fn friction_at(&self, load: f32) -> f32 {
+        let excess = load / self.reference_load - 1.0;
+        let (low, high) = LOAD_FACTOR_RANGE;
+        self.friction * (1.0 - self.load_sensitivity * excess).clamp(low, high)
+    }
+
     /// Carcass stiffness of the patch, N/m: (longitudinal, lateral).
     pub fn patch_stiffness(&self) -> Vec2 {
         Vec2::new(
@@ -79,7 +96,7 @@ impl TireState {
         load: f32,
         dt: f32,
     ) -> Vec2 {
-        let limit = params.friction * load;
+        let limit = params.friction_at(load) * load;
         self.sliding = false;
         if limit <= 0.0 {
             self.deflection = Vec2::ZERO;
@@ -143,6 +160,8 @@ mod tests {
         lateral_relaxation: 0.4,
         carcass_damping: 1_000.0,
         friction: 1.0,
+        reference_load: 5_000.0,
+        load_sensitivity: 0.12,
         rolling_resistance: 0.015,
     };
     const DT: f32 = 1.0 / 512.0;
@@ -182,6 +201,15 @@ mod tests {
         assert!(force.x < 0.0);
         let still = tire.step(&TIRE, Vec2::ZERO, 0.0, 5_000.0, DT);
         assert!(still.x < 0.0, "deflection kept at rest: {still}");
+    }
+
+    #[test]
+    fn grip_per_newton_drops_with_load() {
+        assert_eq!(TIRE.friction_at(5_000.0), 1.0);
+        assert!(TIRE.friction_at(10_000.0) < 0.9);
+        assert!(TIRE.friction_at(2_500.0) > 1.05);
+        // Total grip still grows with load.
+        assert!(TIRE.friction_at(10_000.0) * 10_000.0 > 5_000.0);
     }
 
     #[test]
