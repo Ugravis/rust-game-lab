@@ -1,0 +1,47 @@
+// Test pickup, independent suspension on all four wheels: each wheel its own unsprung
+// mass, no coupling between left and right.
+//
+// Springs sit at rest at 60 % of their travel from full droop: preload = static corner
+// load − rate × 40 % of the travel. Static sprung loads: 5100 N front, 4220 N rear.
+// `bump_height` = 60 % of the travel: wheel centers at the origin's height at rest.
+(
+    extends: "pickup_base.vehicle.ron",
+    name: "Pickup - independent",
+    axles: {
+        "front": (
+            bump_height: 0.132,
+            suspension: (
+                kind: "Independent",
+                // Hub, upright and half the arms.
+                unsprung_mass: 30,
+                spring: (
+                    travel: 0.22,
+                    // 1.3 Hz on the sprung corner.
+                    rate: 34000,
+                    preload: 2100,
+                    bump_damping: 2200,
+                    rebound_damping: 4400,
+                    stop_rate: 300000,
+                    stop_damping: 3000,
+                ),
+            ),
+        ),
+        "rear": (
+            bump_height: 0.144,
+            suspension: (
+                kind: "Independent",
+                unsprung_mass: 30,
+                spring: (
+                    travel: 0.24,
+                    // 1.6 Hz: stiffer for the payload.
+                    rate: 40000,
+                    preload: 380,
+                    bump_damping: 2600,
+                    rebound_damping: 5200,
+                    stop_rate: 300000,
+                    stop_damping: 3000,
+                ),
+            ),
+        ),
+    },
+)

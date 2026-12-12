@@ -1,0 +1,9 @@
+// 3.5 L petrol V6, naturally aspirated. Units: N·m, rpm.
+(
+    // Full-throttle curve: [rpm, N·m], sorted by rpm.
+    torque_curve: [[800, 240], [1500, 300], [2500, 340], [3800, 360], [5000, 330], [5800, 290]],
+    idle_rpm: 750,
+    max_rpm: 6000,
+    drag_torque: 15,
+    drag_per_rpm: 0.006,
+)
