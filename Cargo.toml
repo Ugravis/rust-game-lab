@@ -20,6 +20,7 @@ ron = "0.12.3"
 serde = { version = "1.0.230", features = ["derive"] }
 # Workspace crates.
 dynamics = { path = "crates/dynamics" }
+tunables_meta = { path = "crates/tunables_meta" }
 vehicle = { path = "crates/vehicle" }
 
 [workspace.lints.rust]

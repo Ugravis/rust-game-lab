@@ -29,16 +29,9 @@ mod presets;
 #[cfg(feature = "dev")]
 pub use panel::{DebugPanelPlugin, DebugPanelSystems, DebugUiVisible};
 
-/// Starts a titled, collapsible group of fields in the debug panel. Put it on the first
-/// field of the group; the following fields join it until the next `Group`:
-///
-/// ```ignore
-/// #[reflect(@Group("Lakes"))]
-/// lake_coverage: f32,
-/// lake_depth: f32, // also in "Lakes"
-/// ```
-#[derive(Reflect)]
-pub struct Group(pub &'static str);
+/// Field groups: defined in `tunables_meta`, so that crates declaring tunables need not
+/// depend on the app.
+pub use tunables_meta::Group;
 
 /// What a resource needs to be tunable. `Default` is the "reset" value.
 /// Blanket-implemented: never implement it by hand.
