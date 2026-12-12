@@ -1,0 +1,12 @@
+[package]
+name = "dynamics"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Vehicle dynamics as pure math: tires, suspensions, wheels, driveline, steering. No ECS, no physics engine."
+
+[dependencies]
+glam = { workspace = true }
+
+[lints]
+workspace = true

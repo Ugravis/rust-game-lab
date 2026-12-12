@@ -14,8 +14,13 @@ bevy = "0.20.1"
 bevy-inspector-egui = "0.38.0"
 avian3d = "0.8.0"
 fastnoise-lite = "1.1.1"
+# Same version as Bevy's own `glam` (bevy_math): pure crates share math types with the ECS ones.
+glam = "0.33.12"
 ron = "0.12.3"
-serde = "1.0.230"
+serde = { version = "1.0.230", features = ["derive"] }
+# Workspace crates.
+dynamics = { path = "crates/dynamics" }
+vehicle = { path = "crates/vehicle" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"
