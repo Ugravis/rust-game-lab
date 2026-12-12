@@ -12,6 +12,7 @@ dev = [
     "bevy/file_watcher",
     "bevy/bevy_dev_tools",
     "dep:bevy-inspector-egui",
+    "vehicle/inspector",
     "dep:ron",
     "dep:serde",
 ]

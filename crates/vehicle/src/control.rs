@@ -2,15 +2,23 @@
 //!
 //! Only the [`ActiveVehicle`] listens to the keyboard, and only while
 //! [`VehicleInputEnabled`] (the app decides when: e.g. in the driving camera). The others,
-//! and the active one when input is off, get neutral commands; their parking brake stays.
+//! and the active one when input is off, are parked: engine off, neutral, parking brake
+//! on. Vehicles are built parked too.
 //!
 //! Keys (physical positions: ZQSD on AZERTY = WASD on QWERTY):
 //! - Z / up: throttle; brakes first when rolling backwards, then drives forward.
 //! - S / down: brake; once nearly stopped, reverse.
 //! - Q / D, left / right: steer.
-//! - P: parking brake on / off.
-//! - R: back on its wheels where it stands (overturned, stuck), heading kept.
+//! - I: engine on / off.
+//! - P: parking brake on / off. While on, the throttle does nothing (see
+//!   [`DriverSettings::parking_brake_cuts_throttle`]).
+//! - R: back on its wheels where it stands (overturned, stuck), heading kept, dropped from
+//!   a little above the ground.
 //! - Tab / Shift + Tab: next / previous vehicle, looping.
+//!
+//! Keys are on / off, the pedals are not: they move at a limited speed (see
+//! [`DriverSettings`]), so a tap gives a fraction of the travel. The gearbox leaves neutral
+//! with the first pedal press.
 
 use ::dynamics::{Controls, Direction};
 use avian3d::prelude::{LinearVelocity, SpatialQuery, SpatialQueryFilter};
@@ -18,6 +26,7 @@ use bevy::prelude::*;
 
 use crate::VehicleSystems;
 use crate::build::{RebuildVehicle, VehicleBody, VehicleSerial};
+use tunables_meta::Group;
 
 /// Below this speed (m/s), the brake key selects reverse and the throttle key forward.
 const DIRECTION_SWITCH_SPEED: f32 = 0.5;
@@ -28,6 +37,7 @@ const RECOVERY_PROBE_DEPTH: f32 = 50.0;
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<ActiveVehicle>()
+        .init_resource::<DriverSettings>()
         .init_resource::<VehicleInputEnabled>()
         .add_systems(
             Update,
@@ -35,6 +45,60 @@ pub(crate) fn plugin(app: &mut App) {
                 .chain()
                 .in_set(VehicleSystems::Input),
         );
+}
+
+#[derive(Resource, Reflect, Clone, Debug, PartialEq)]
+#[reflect(Resource)]
+#[cfg_attr(feature = "inspector", derive(bevy_inspector_egui::InspectorOptions))]
+#[cfg_attr(
+    feature = "inspector",
+    reflect(bevy_inspector_egui::prelude::InspectorOptions)
+)]
+pub struct DriverSettings {
+    /// Throttle pedal speed when pressed, full travel per second.
+    #[reflect(@Group("Pedals"))]
+    #[cfg_attr(
+        feature = "inspector",
+        inspector(min = 0.5, max = 20.0, suffix = " /s")
+    )]
+    pub throttle_press: f32,
+    /// Throttle pedal speed when released, full travel per second.
+    #[cfg_attr(
+        feature = "inspector",
+        inspector(min = 0.5, max = 20.0, suffix = " /s")
+    )]
+    pub throttle_release: f32,
+    /// Brake pedal speed when pressed, full travel per second.
+    #[cfg_attr(
+        feature = "inspector",
+        inspector(min = 0.5, max = 20.0, suffix = " /s")
+    )]
+    pub brake_press: f32,
+    /// Brake pedal speed when released, full travel per second.
+    #[cfg_attr(
+        feature = "inspector",
+        inspector(min = 0.5, max = 20.0, suffix = " /s")
+    )]
+    pub brake_release: f32,
+    /// The throttle does nothing while the parking brake is on.
+    #[reflect(@Group("Aids"))]
+    pub parking_brake_cuts_throttle: bool,
+    /// Height the tires are dropped from on recovery (R), m.
+    #[cfg_attr(feature = "inspector", inspector(min = 0.0, max = 5.0, suffix = " m"))]
+    pub recovery_drop: f32,
+}
+
+impl Default for DriverSettings {
+    fn default() -> Self {
+        Self {
+            throttle_press: 2.0,
+            throttle_release: 4.0,
+            brake_press: 3.0,
+            brake_release: 5.0,
+            parking_brake_cuts_throttle: true,
+            recovery_drop: 1.5,
+        }
+    }
 }
 
 /// The vehicle the driver controls. `None` when no vehicle exists.
@@ -56,13 +120,13 @@ impl VehicleControls {
         c.throttle > 0.0 || c.brake > 0.0 || c.steer != 0.0
     }
 
-    /// No pedal, no steering. The parking brake and the direction stay.
-    fn release(&mut self) {
-        self.0 = Controls {
-            handbrake: self.0.handbrake,
-            direction: self.0.direction,
-            ..Controls::default()
-        };
+    /// Parked: engine off, neutral, parking brake on, no pedal.
+    fn park(&mut self) {
+        self.0 = Controls::default();
+    }
+
+    fn is_parked(&self) -> bool {
+        self.0 == Controls::default()
     }
 }
 
@@ -108,7 +172,15 @@ fn cycle_active(
     active.0 = Some(list[next]);
 }
 
+/// Moves a pedal from `current` towards `target` at `(press, release)` speeds.
+fn pedal(current: f32, target: f32, (press, release): (f32, f32), dt: f32) -> f32 {
+    let speed = if target > current { press } else { release };
+    current + (target - current).clamp(-speed * dt, speed * dt)
+}
+
 fn drive(
+    time: Res<Time>,
+    settings: Res<DriverSettings>,
     keys: Res<ButtonInput<KeyCode>>,
     enabled: Res<VehicleInputEnabled>,
     active: Res<ActiveVehicle>,
@@ -122,8 +194,8 @@ fn drive(
     for (entity, mut controls, transform, velocity) in &mut vehicles {
         if !enabled.0 || active.0 != Some(entity) {
             // Written only when it changes: no needless change detection.
-            if controls.is_active() {
-                controls.release();
+            if !controls.is_parked() {
+                controls.park();
             }
             continue;
         }
@@ -137,28 +209,43 @@ fn drive(
         if keys.just_pressed(KeyCode::KeyP) {
             c.handbrake = !c.handbrake;
         }
+        if keys.just_pressed(KeyCode::KeyI) {
+            c.ignition = !c.ignition;
+        }
         c.steer = f32::from(u8::from(left)) - f32::from(u8::from(right));
-        (c.throttle, c.brake) = (0.0, 0.0);
+        let (mut throttle, mut brake) = (0.0, 0.0);
         match (forward, backward) {
-            (true, true) => c.brake = 1.0,
+            (true, true) => brake = 1.0,
             (true, false) => {
                 if c.direction == Direction::Reverse && speed < -DIRECTION_SWITCH_SPEED {
-                    c.brake = 1.0;
+                    brake = 1.0;
                 } else {
                     c.direction = Direction::Forward;
-                    c.throttle = 1.0;
+                    throttle = 1.0;
                 }
             }
             (false, true) => {
                 if c.direction == Direction::Forward && speed > DIRECTION_SWITCH_SPEED {
-                    c.brake = 1.0;
+                    brake = 1.0;
                 } else {
                     c.direction = Direction::Reverse;
-                    c.throttle = 1.0;
+                    throttle = 1.0;
                 }
             }
             (false, false) => {}
         }
+        if c.handbrake && settings.parking_brake_cuts_throttle {
+            throttle = 0.0;
+        }
+        let dt = time.delta_secs();
+        let t = &*settings;
+        c.throttle = pedal(
+            c.throttle,
+            throttle,
+            (t.throttle_press, t.throttle_release),
+            dt,
+        );
+        c.brake = pedal(c.brake, brake, (t.brake_press, t.brake_release), dt);
         if c != controls.0 {
             controls.0 = c;
         }
@@ -167,6 +254,7 @@ fn drive(
 
 /// `R`: rebuilds the active vehicle on its wheels on the ground under it, heading kept.
 fn recover(
+    settings: Res<DriverSettings>,
     keys: Res<ButtonInput<KeyCode>>,
     enabled: Res<VehicleInputEnabled>,
     active: Res<ActiveVehicle>,
@@ -186,7 +274,7 @@ fn recover(
         return;
     };
     let filter = SpatialQueryFilter::from_excluded_entities([entity]);
-    let pose = recovery_pose(transform, |origin| {
+    let pose = recovery_pose(transform, settings.recovery_drop, |origin| {
         spatial
             .cast_ray(
                 origin,
@@ -202,17 +290,21 @@ fn recover(
         .insert(RebuildVehicle { at: Some(pose) });
 }
 
-/// Upright ground pose under a vehicle, keeping its heading. `ground_height` finds the
-/// ground below a point (searched from above the vehicle); without ground, the vehicle
-/// keeps its height.
-fn recovery_pose(transform: &Transform, ground_height: impl Fn(Vec3) -> Option<f32>) -> Transform {
+/// Upright pose `drop` meters above the ground under a vehicle, keeping its heading.
+/// `ground_height` finds the ground below a point (searched from above the vehicle);
+/// without ground, the vehicle keeps its height.
+fn recovery_pose(
+    transform: &Transform,
+    drop: f32,
+    ground_height: impl Fn(Vec3) -> Option<f32>,
+) -> Transform {
     let flat = |direction: Vec3| Vec3::new(direction.x, 0.0, direction.z).try_normalize();
     // Nose straight up or down: the floor still tells the heading.
     let heading = flat(*transform.forward())
         .or_else(|| flat(*transform.down()))
         .unwrap_or(Vec3::NEG_Z);
     let origin = transform.translation + Vec3::Y * RECOVERY_PROBE_HEIGHT;
-    let height = ground_height(origin).unwrap_or(transform.translation.y);
+    let height = ground_height(origin).map_or(transform.translation.y, |ground| ground + drop);
     let position = Vec3::new(transform.translation.x, height, transform.translation.z);
     Transform::from_translation(position).looking_to(heading, Vec3::Y)
 }
@@ -225,17 +317,29 @@ mod tests {
     fn recovery_keeps_heading_and_lands_on_the_ground() {
         // Upside down, heading +x.
         let overturned = Transform::from_xyz(3.0, 1.0, 4.0).looking_to(Vec3::X, Vec3::NEG_Y);
-        let pose = recovery_pose(&overturned, |_| Some(0.5));
+        let pose = recovery_pose(&overturned, 1.5, |_| Some(0.5));
         assert!(pose.forward().dot(Vec3::X) > 0.999);
         assert!(pose.up().dot(Vec3::Y) > 0.999);
-        assert_eq!(pose.translation, Vec3::new(3.0, 0.5, 4.0));
+        assert_eq!(pose.translation, Vec3::new(3.0, 2.0, 4.0));
+    }
+
+    #[test]
+    fn pedals_move_at_their_speed() {
+        let tap = pedal(0.0, 1.0, (2.0, 4.0), 0.1);
+        assert!((tap - 0.2).abs() < 1e-6);
+        assert_eq!(pedal(tap, 0.0, (2.0, 4.0), 0.1), 0.0);
+        assert_eq!(
+            pedal(0.9, 1.0, (3.0, 5.0), 1.0),
+            1.0,
+            "never past the target"
+        );
     }
 
     #[test]
     fn recovery_of_a_vertical_vehicle_uses_its_floor() {
         // Nose straight up, floor facing -z.
         let standing = Transform::from_xyz(0.0, 2.0, 0.0).looking_to(Vec3::Y, Vec3::Z);
-        let pose = recovery_pose(&standing, |_| None);
+        let pose = recovery_pose(&standing, 1.5, |_| None);
         assert!(pose.forward().dot(Vec3::NEG_Z) > 0.999);
         assert_eq!(pose.translation.y, 2.0);
     }

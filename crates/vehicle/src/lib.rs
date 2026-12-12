@@ -9,6 +9,7 @@
 mod build;
 mod control;
 mod definition;
+mod scales;
 mod sim;
 mod view;
 
@@ -17,9 +18,10 @@ use bevy::prelude::*;
 
 pub use ::dynamics::RunningGear;
 pub use build::{RebuildVehicle, Vehicle, VehicleBody, VehicleSerial};
-pub use control::{ActiveVehicle, VehicleControls, VehicleInputEnabled};
+pub use control::{ActiveVehicle, DriverSettings, VehicleControls, VehicleInputEnabled};
 pub use definition::{VehicleDefinition, VehicleDefinitionLoader};
-pub use sim::VehicleSimulation;
+pub use scales::PhysicsScales;
+pub use sim::{SimulationSettings, VehicleSimulation};
 
 pub struct VehiclePlugin;
 
@@ -40,7 +42,13 @@ impl Plugin for VehiclePlugin {
                     .after(PhysicsStepSystems::First)
                     .before(PhysicsStepSystems::BroadPhase),
             )
-            .add_plugins((build::plugin, control::plugin, sim::plugin, view::plugin));
+            .add_plugins((
+                build::plugin,
+                control::plugin,
+                sim::plugin,
+                scales::plugin,
+                view::plugin,
+            ));
     }
 }
 

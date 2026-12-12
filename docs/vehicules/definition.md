@@ -19,9 +19,9 @@ Une définition est une donnée (asset), pas du code. Elle peut hériter d'une a
 
 - **Roue** : rayon, largeur, masse, inertie en rotation, jante.
 - **Pneu** : raideur verticale (fonction de la pression), amortissement de la carcasse, courbe d'adhérence, rayon sous charge, largeur et longueur d'empreinte.
-- **Suspension** : son type, sa géométrie (axe de débattement, course, butées) et sa loi effort/déplacement (ressort, amortisseur progressif, barre antiroulis). Types :
+- **Suspension** : son type, sa géométrie (axe de débattement, course, butées, hauteur du centre de roulis) et sa loi effort/déplacement (ressort, amortisseur progressif, barre antiroulis). Types :
   - indépendante, par roue ;
-  - essieu rigide (un corps qui porte deux roues, libre en débattement et en roulis) ;
+  - essieu rigide (un corps qui porte deux roues, libre en débattement et en roulis), sur ressorts hélicoïdaux (guidé par des bras et une barre Panhard) ou sur ressorts à lames (les lames portent et guident l'essieu ; frottement entre lames) ;
   - balancier / tandem (deux essieux reliés par un pivot) ;
   - aucune (seule l'élasticité du pneu travaille, comme sur une chargeuse).
 - **Chenille** : barbotin, roue de tension, galets porteurs (suspension par galet, par bogie ou châssis rigide), patins (largeur, crampons), longueur portante, tension.

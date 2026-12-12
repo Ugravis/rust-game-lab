@@ -1,15 +1,16 @@
 //! Display: a see-through shell with white edges over the visible mechanics (wheels with
-//! a line to see them turn, coil springs, rigid axle beams) and the vehicle's center of
-//! gravity. Read-only: follows the simulation.
+//! a line to see them turn, coil and leaf springs, rigid axle beams) and the vehicle's
+//! center of gravity. Read-only: follows the simulation.
 //!
 //! Parts are children of the chassis, posed in its frame: they inherit its interpolated
 //! transform. Cost per vehicle: one draw per body box (transparent), one for the edges,
-//! two per wheel, one per spring and per beam, one for the center of gravity. Meshes and
+//! two per wheel, one per coil spring, two per leaf spring, one per beam, one for the
+//! center of gravity. Meshes and
 //! materials are shared.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use ::dynamics::{RunningGear, SuspensionSpec};
+use ::dynamics::{RunningGear, SpringKind, SuspensionSpec};
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
@@ -32,6 +33,13 @@ const SPRING_TURNS: f32 = 5.0;
 const SPRING_SEGMENTS_PER_TURN: usize = 16;
 const SPRING_WIRE_SIDES: usize = 6;
 const BEAM_RADIUS: f32 = 0.06;
+/// Leaf springs: half length eye to eye, width and thickness of the pack (m); seat height
+/// above the beam's axis; the eyes sit at the wheel centers' height at rest, so the pack
+/// arches up at rest and flattens under load.
+const LEAF_HALF_LENGTH: f32 = 0.7;
+const LEAF_WIDTH: f32 = 0.065;
+const LEAF_THICKNESS: f32 = 0.04;
+const LEAF_SEAT: f32 = 0.07;
 /// Wheel marker: a line across the wheel, thickness and length as a share of the
 /// diameter.
 const MARKER_THICKNESS: f32 = 0.05;
@@ -44,6 +52,7 @@ pub(crate) fn plugin(app: &mut App) {
         (
             pose_wheels,
             pose_springs,
+            pose_leaves,
             pose_beams,
             pose_center_of_gravity,
         )
@@ -62,6 +71,7 @@ pub(crate) struct VehicleMaterials {
     center_of_gravity: Handle<StandardMaterial>,
     /// Unit meshes, scaled per part.
     unit_cylinder: Handle<Mesh>,
+    unit_cube: Handle<Mesh>,
     spring_mesh: Handle<Mesh>,
     center_of_gravity_mesh: Handle<Mesh>,
 }
@@ -70,6 +80,7 @@ impl FromWorld for VehicleMaterials {
     fn from_world(world: &mut World) -> Self {
         let mut meshes = world.resource_mut::<Assets<Mesh>>();
         let unit_cylinder = meshes.add(Cylinder::new(1.0, 1.0));
+        let unit_cube = meshes.add(Cuboid::from_length(1.0));
         let spring_mesh = meshes.add(coil_spring());
         let center_of_gravity_mesh = meshes.add(Sphere::new(CENTER_OF_GRAVITY_RADIUS));
         let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
@@ -98,6 +109,7 @@ impl FromWorld for VehicleMaterials {
             beam: materials.add(Color::srgb(0.85, 0.2, 0.15)),
             center_of_gravity: unlit(&mut materials, Color::srgb(1.0, 0.1, 0.9)),
             unit_cylinder,
+            unit_cube,
             spring_mesh,
             center_of_gravity_mesh,
         }
@@ -118,6 +130,14 @@ struct SpringPart {
     top: Vec3,
     /// Lateral offset from the anchor given by the running gear, m.
     inboard: f32,
+}
+
+/// One half of a leaf spring: from its eye on the chassis to the seat on the axle.
+#[derive(Component)]
+struct LeafPart {
+    axle: usize,
+    side: usize,
+    eye: Vec3,
 }
 
 #[derive(Component)]
@@ -207,6 +227,27 @@ pub(crate) fn spawn_parts(
                         ));
                     });
 
+                if axle.suspension.spring().kind == SpringKind::Leaf {
+                    let x = gear.spring_anchor(axle_index, side).x;
+                    let rest = axle.suspension.spring().travel * 0.6;
+                    for end in [-1.0, 1.0] {
+                        parent.spawn((
+                            LeafPart {
+                                axle: axle_index,
+                                side,
+                                eye: Vec3::new(
+                                    x,
+                                    axle.bump_height - rest,
+                                    axle.position + end * LEAF_HALF_LENGTH,
+                                ),
+                            },
+                            Mesh3d(materials.unit_cube.clone()),
+                            MeshMaterial3d(materials.spring.clone()),
+                            Transform::default(),
+                        ));
+                    }
+                    continue;
+                }
                 let (inboard, top_x) = match axle.suspension {
                     SuspensionSpec::Independent { .. } => {
                         let x = gear.wheel_pose(axle_index, side).center.x;
@@ -280,6 +321,22 @@ fn pose_springs(
         let bottom = sim.gear.spring_anchor(part.axle, part.side) + Vec3::X * part.inboard;
         let mut pose = rod(part.top, bottom, 1.0);
         pose.scale.y /= SPRING_LENGTH;
+        transform.set_if_neq(pose);
+    }
+}
+
+fn pose_leaves(
+    sims: Query<&VehicleSimulation>,
+    mut leaves: Query<(&LeafPart, &ChildOf, &mut Transform)>,
+) {
+    for (part, parent, mut transform) in &mut leaves {
+        let Ok(sim) = sims.get(parent.parent()) else {
+            continue;
+        };
+        let seat = sim.gear.spring_anchor(part.axle, part.side) + Vec3::Y * LEAF_SEAT;
+        let mut pose = rod(part.eye, seat, 1.0);
+        pose.scale.x = LEAF_WIDTH;
+        pose.scale.z = LEAF_THICKNESS;
         transform.set_if_neq(pose);
     }
 }

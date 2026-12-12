@@ -2,14 +2,15 @@
 //!
 //! The same path serves the first build (definition loaded), hot reload (definition
 //! modified) and [`RebuildVehicle`]: everything is rebuilt at rest, at the home pose or
-//! at the requested one.
+//! at the requested one. Back home, the vehicle is parked (engine off, parking brake on);
+//! at a requested pose (recovery), the driver's commands stay.
 
-use ::dynamics::RunningGear;
 use avian3d::prelude::*;
 use bevy::prelude::*;
 
 use crate::control::VehicleControls;
 use crate::definition::VehicleDefinition;
+use crate::scales::PhysicsScales;
 use crate::sim::VehicleSimulation;
 use crate::view::{self, VehicleMaterials};
 
@@ -72,6 +73,7 @@ fn build(
     mut events: MessageReader<AssetEvent<VehicleDefinition>>,
     definitions: Res<Assets<VehicleDefinition>>,
     materials: Res<VehicleMaterials>,
+    scales: Res<PhysicsScales>,
     mut meshes: ResMut<Assets<Mesh>>,
     vehicles: Query<(Entity, &Vehicle, Has<VehicleBody>, Option<&RebuildVehicle>)>,
 ) {
@@ -91,11 +93,11 @@ fn build(
         let Some(definition) = definitions.get(&vehicle.definition) else {
             continue;
         };
-        let gear = RunningGear::new(definition.running_gear());
+        let simulation = VehicleSimulation::new(definition.running_gear(), &scales, entity);
+        let gear = &simulation.gear;
         let lift = Vec3::Y * (gear.ride_height() + SPAWN_CLEARANCE);
-        let ground = rebuild
-            .and_then(|request| request.at)
-            .unwrap_or(vehicle.home);
+        let at = rebuild.and_then(|request| request.at);
+        let ground = at.unwrap_or(vehicle.home);
         let transform = ground * Transform::from_translation(lift);
         let chassis = &definition.chassis;
 
@@ -139,15 +141,17 @@ fn build(
             Friction::new(BODY_FRICTION),
             LinearVelocity::ZERO,
             AngularVelocity::ZERO,
-            VehicleControls::default(),
         ));
+        if at.is_none() {
+            entity_commands.insert(VehicleControls::default());
+        }
         view::spawn_parts(
             &mut entity_commands,
             definition,
-            &gear,
+            gear,
             &materials,
             &mut meshes,
         );
-        entity_commands.insert(VehicleSimulation::new(gear, entity));
+        entity_commands.insert(simulation);
     }
 }

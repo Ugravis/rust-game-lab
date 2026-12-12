@@ -14,6 +14,9 @@
                 kind: "Independent",
                 // Hub, upright and half the arms.
                 unsprung_mass: 30,
+                // Double wishbones.
+                roll_center_height: 0.1,
+                anti_roll_rate: 20000,
                 spring: (
                     travel: 0.22,
                     // 1.3 Hz on the sprung corner.
@@ -31,6 +34,8 @@
             suspension: (
                 kind: "Independent",
                 unsprung_mass: 30,
+                roll_center_height: 0.15,
+                anti_roll_rate: 8000,
                 spring: (
                     travel: 0.24,
                     // 1.6 Hz: stiffer for the payload.

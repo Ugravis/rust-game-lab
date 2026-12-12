@@ -5,10 +5,17 @@ edition.workspace = true
 publish.workspace = true
 description = "Vehicles in the ECS: definitions (assets), spawning, ground contacts, simulation, driver input, display."
 
+[features]
+default = []
+# Sliders and ranges for `VehicleTuning` in an inspector UI (the app's debug panel).
+inspector = ["dep:bevy-inspector-egui"]
+
 [dependencies]
 bevy = { workspace = true }
+bevy-inspector-egui = { workspace = true, optional = true }
 avian3d = { workspace = true }
 dynamics = { workspace = true }
+tunables_meta = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }
 

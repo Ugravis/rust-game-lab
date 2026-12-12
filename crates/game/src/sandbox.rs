@@ -5,17 +5,24 @@
 //! Replaced by real world crates as they are built.
 
 use bevy::prelude::*;
-use vehicle::{ActiveVehicle, RebuildVehicle, Vehicle, VehicleDefinition};
+use vehicle::{
+    ActiveVehicle, DriverSettings, PhysicsScales, RebuildVehicle, SimulationSettings, Vehicle,
+    VehicleDefinition,
+};
 
 use crate::camera::{ActiveCameraMode, CameraMode, FreeCamera, OrbitCamera, PlayerCamera};
 use crate::maps::{MapBounds, SpawnFootprint, SpawnPoint};
 use crate::reset::ResetWorld;
+use crate::tunables::TunablesAppExt;
 
 pub struct SandboxPlugin;
 
 impl Plugin for SandboxPlugin {
     fn build(&self, app: &mut App) {
-        app.insert_resource(SpawnFootprint(spawn_footprint()))
+        app.register_tunable::<DriverSettings>("Vehicles: driver")
+            .register_tunable::<PhysicsScales>("Vehicles: physics")
+            .register_tunable::<SimulationSettings>("Vehicles: simulation")
+            .insert_resource(SpawnFootprint(spawn_footprint()))
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
@@ -39,12 +46,15 @@ const EYE_HEIGHT: f32 = 1.7;
 /// Free view distance behind the spawn area, in meters: the whole area in view.
 const VIEW_DISTANCE: f32 = 4.0;
 /// Test vehicles, left to right on the spawn (also the Tab order).
-const TEST_VEHICLES: [&str; 2] = [
+const TEST_VEHICLES: [&str; 5] = [
     "vehicles/pickup_independent.vehicle.ron",
+    "vehicles/pickup_independent_leaf.vehicle.ron",
     "vehicles/pickup_rigid.vehicle.ron",
+    "vehicles/pickup_rigid_leaf.vehicle.ron",
+    "vehicles/pickup_leaf.vehicle.ron",
 ];
 /// Vehicle driven when a map starts: the rigid axles pickup.
-const DEFAULT_VEHICLE: usize = 1;
+const DEFAULT_VEHICLE: usize = 2;
 /// Bay outline (width across, length along the spawn's facing), in meters. A test pickup
 /// is about 2 × 5.5 m.
 const BAY_SIZE: Vec2 = Vec2::new(3.2, 6.6);
