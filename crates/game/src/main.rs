@@ -16,6 +16,8 @@ mod tunables;
 
 use bevy::prelude::*;
 use bevy::window::PresentMode;
+#[cfg(feature = "dev")]
+use bevy::window::{MonitorSelection, PrimaryWindow};
 
 fn main() -> AppExit {
     let mut app = App::new();
@@ -24,6 +26,9 @@ fn main() -> AppExit {
         primary_window: Some(Window {
             title: "Rust Game Lab".into(),
             present_mode: PresentMode::AutoVsync,
+            // Dev builds open on the OS main display, leaving external screens to the editor.
+            #[cfg(feature = "dev")]
+            position: WindowPosition::Centered(MonitorSelection::Primary),
             ..default()
         }),
         ..default()
@@ -46,5 +51,14 @@ fn main() -> AppExit {
     #[cfg(any(feature = "dev", feature = "fps"))]
     app.add_plugins(debug::DebugPlugin);
 
+    #[cfg(feature = "dev")]
+    app.add_systems(Startup, maximize_window);
+
     app.run()
+}
+
+/// Fills the display's work area while keeping the window decorated (not fullscreen).
+#[cfg(feature = "dev")]
+fn maximize_window(mut window: Single<&mut Window, With<PrimaryWindow>>) {
+    window.set_maximized(true);
 }
