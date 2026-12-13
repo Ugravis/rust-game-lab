@@ -1,18 +1,17 @@
 //! Debug UI zoom, like a browser's: `Shift +` / `Shift -`, or the "UI zoom" section of the
 //! debug panel. Scales every egui window; the bevy_ui performance overlay keeps its size.
+//! Same keys and steps as the HUD zoom ([`hud::zoom`]): one press zooms both.
 
-use bevy::input::ButtonState;
-use bevy::input::keyboard::{Key, KeyboardInput};
+use bevy::input::keyboard::KeyboardInput;
 use bevy::prelude::*;
 use bevy_inspector_egui::InspectorOptions;
 use bevy_inspector_egui::bevy_egui::input::EguiWantsInput;
 use bevy_inspector_egui::bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use bevy_inspector_egui::prelude::ReflectInspectorOptions;
 
-use crate::tunables::TunablesAppExt;
+use hud::zoom::{key_steps, step};
 
-/// Key steps, browser-like.
-const ZOOM_LEVELS: [f32; 11] = [0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
+use crate::tunables::TunablesAppExt;
 
 pub struct UiZoomPlugin;
 
@@ -50,9 +49,7 @@ fn apply_zoom(mut contexts: EguiContexts, zoom: Res<UiZoom>) -> Result {
     Ok(())
 }
 
-/// Reads the typed character, which already carries Shift (`+` and `_` on QWERTY and Mac
-/// AZERTY): the Shift key state can lag the event within a frame. Numpad `+` (and
-/// `Shift` + numpad `-`) also work. Ignored while typing in a text field.
+/// Ignored while typing in a text field.
 fn zoom_keys(
     mut events: MessageReader<KeyboardInput>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -60,34 +57,9 @@ fn zoom_keys(
     mut zoom: ResMut<UiZoom>,
 ) {
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-    let mut steps = 0;
-    for event in events.read() {
-        if event.state != ButtonState::Pressed || egui_input.wants_keyboard_input() {
-            continue;
-        }
-        let Key::Character(character) = &event.logical_key else {
-            continue;
-        };
-        match character.as_str() {
-            "+" => steps += 1,
-            "_" => steps -= 1,
-            "-" if shift => steps -= 1,
-            _ => {}
-        }
-    }
-    if steps != 0 {
+    // `read()` drains the messages even when they are ignored.
+    let steps = key_steps(events.read(), shift);
+    if steps != 0 && !egui_input.wants_keyboard_input() {
         zoom.factor = step(zoom.factor, steps);
     }
-}
-
-/// `steps` levels up (or down, negative) from the level nearest to `current` (the panel's
-/// slider may have left it between two).
-fn step(current: f32, steps: i32) -> f32 {
-    let nearest = ZOOM_LEVELS
-        .iter()
-        .enumerate()
-        .min_by(|(_, a), (_, b)| (*a - current).abs().total_cmp(&(*b - current).abs()))
-        .map_or(0, |(i, _)| i);
-    let index = (nearest as i32 + steps).clamp(0, ZOOM_LEVELS.len() as i32 - 1);
-    ZOOM_LEVELS[index as usize]
 }

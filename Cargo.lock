@@ -3300,6 +3300,7 @@ dependencies = [
  "bevy",
  "bevy-inspector-egui",
  "fastnoise-lite",
+ "hud",
  "lyon_tessellation",
  "ron",
  "serde",
@@ -3616,6 +3617,13 @@ dependencies = [
  "constgebra",
  "glam",
  "tinyvec",
+]
+
+[[package]]
+name = "hud"
+version = "0.1.0"
+dependencies = [
+ "bevy",
 ]
 
 [[package]]
@@ -6617,6 +6625,7 @@ dependencies = [
  "bevy",
  "bevy-inspector-egui",
  "dynamics",
+ "hud",
  "ron",
  "serde",
  "tunables_meta",
