@@ -5,7 +5,8 @@
 //! - Escape or focus loss (Cmd/Alt-Tab) releases the cursor.
 //! - A left click on the 3D scene captures it again, on release, unless [`CaptureOnClick`]
 //!   is off (controllers that need a free cursor). Clicks on UI are ignored:
-//!   - Bevy UI: routed through `bevy_picking`, where UI hits block the window.
+//!   - Bevy UI: routed through `bevy_picking`, where UI hits block the window (the click
+//!     still bubbles up to it: only its original target counts).
 //!   - Other UI layers (egui in dev builds): their plugin sets [`PointerOverExternalUi`].
 //!     egui's own picking block is unreliable for this: egui stops reporting interest as
 //!     soon as a button is held over a non-interactive area, so the click reaches the window.
@@ -106,8 +107,9 @@ fn spawn_crosshair(mut commands: Commands) {
 }
 
 /// `bevy_picking` sends the click to the topmost hit. The window is always the last hit,
-/// so it only receives the click when no Bevy UI element is under the pointer.
-/// `PointerClick` = press and release on the same entity.
+/// so it is the original target only when no Bevy UI element is under the pointer. A click
+/// on UI also bubbles up to the window (through its parents): only the original target
+/// counts. `PointerClick` = press and release on the same entity.
 fn capture_on_scene_click(
     click: On<PointerClick>,
     windows: Query<(), With<PrimaryWindow>>,
@@ -117,7 +119,7 @@ fn capture_on_scene_click(
 ) {
     if capture_on_click.0
         && click.button == PointerButton::Primary
-        && windows.contains(click.entity)
+        && windows.contains(click.original_event_target())
         && !external_ui.0
     {
         // `set_if_neq`: no change detection triggered if already captured.

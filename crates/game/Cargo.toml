@@ -26,6 +26,7 @@ bevy-inspector-egui = { workspace = true, optional = true }
 avian3d = { workspace = true }
 tunables_meta = { workspace = true }
 fastnoise-lite = { workspace = true }
+hud = { workspace = true }
 vehicle = { workspace = true }
 # Tunable presets (`dev`): RON files read and written through reflection.
 ron = { workspace = true, optional = true }

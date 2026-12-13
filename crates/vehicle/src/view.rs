@@ -1,6 +1,6 @@
 //! Display: a see-through shell with white edges over the visible mechanics (wheels with
 //! a line to see them turn, coil and leaf springs, rigid axle beams) and the vehicle's
-//! center of gravity. Read-only: follows the simulation.
+//! center of gravity. Read-only: follows the simulation. Tires take the HUD's load colors.
 //!
 //! Parts are children of the chassis, posed in its frame: they inherit its interpolated
 //! transform. Cost per vehicle: one draw per body box (transparent), one for the edges,
@@ -19,6 +19,7 @@ use crate::VehicleSystems;
 use crate::build::VehicleBody;
 use crate::definition::{BoxDef, VehicleDefinition};
 use crate::sim::VehicleSimulation;
+use crate::telemetry::VehicleTelemetry;
 
 /// Height of the spring tops above the wheel centers at full bump, m.
 const SPRING_TOP: f32 = 0.3;
@@ -45,6 +46,10 @@ const LEAF_SEAT: f32 = 0.07;
 const MARKER_THICKNESS: f32 = 0.05;
 const MARKER_LENGTH: f32 = 0.9;
 const CENTER_OF_GRAVITY_RADIUS: f32 = 0.09;
+/// Tire colors: one shared material per step of load share, up to `TIRE_STEPS` steps.
+/// A tire swaps materials only when it changes step: no material upload, draws still batch.
+const TIRE_STEP: f32 = 0.1;
+const TIRE_STEPS: usize = 22;
 
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<VehicleMaterials>().add_systems(
@@ -55,6 +60,7 @@ pub(crate) fn plugin(app: &mut App) {
             pose_leaves,
             pose_beams,
             pose_center_of_gravity,
+            color_tires,
         )
             .in_set(VehicleSystems::View),
     );
@@ -64,7 +70,8 @@ pub(crate) fn plugin(app: &mut App) {
 pub(crate) struct VehicleMaterials {
     shell: Handle<StandardMaterial>,
     edges: Handle<StandardMaterial>,
-    tire: Handle<StandardMaterial>,
+    /// By load step ([`TIRE_STEP`]), then one for a tire in the air.
+    tires: Vec<Handle<StandardMaterial>>,
     spoke: Handle<StandardMaterial>,
     spring: Handle<StandardMaterial>,
     beam: Handle<StandardMaterial>,
@@ -99,11 +106,17 @@ impl FromWorld for VehicleMaterials {
                 ..default()
             }),
             edges: unlit(&mut materials, Color::WHITE),
-            tire: materials.add(StandardMaterial {
-                base_color: Color::srgb(0.08, 0.08, 0.08),
-                perceptual_roughness: 0.9,
-                ..default()
-            }),
+            tires: (0..=TIRE_STEPS)
+                .map(|step| crate::hud::load_color(step as f32 * TIRE_STEP))
+                .chain([hud::theme::NONE])
+                .map(|base_color| {
+                    materials.add(StandardMaterial {
+                        base_color,
+                        perceptual_roughness: 0.9,
+                        ..default()
+                    })
+                })
+                .collect(),
             spoke: unlit(&mut materials, Color::srgb(0.85, 0.85, 0.85)),
             spring: materials.add(Color::srgb(1.0, 0.55, 0.1)),
             beam: materials.add(Color::srgb(0.85, 0.2, 0.15)),
@@ -114,6 +127,14 @@ impl FromWorld for VehicleMaterials {
             center_of_gravity_mesh,
         }
     }
+}
+
+/// A tire mesh, colored by its load.
+#[derive(Component)]
+struct TirePart {
+    vehicle: Entity,
+    axle: usize,
+    side: usize,
 }
 
 #[derive(Component)]
@@ -157,6 +178,7 @@ pub(crate) fn spawn_parts(
     materials: &VehicleMaterials,
     meshes: &mut Assets<Mesh>,
 ) {
+    let vehicle = chassis.id();
     let body = &definition.chassis.body;
     let edges = meshes.add(box_edges(body));
     let shells: Vec<_> = body
@@ -216,8 +238,13 @@ pub(crate) fn spawn_parts(
                     .with_children(|wheel| {
                         // Cylinders stand along y: laid along the axle (x).
                         wheel.spawn((
+                            TirePart {
+                                vehicle,
+                                axle: axle_index,
+                                side,
+                            },
                             Mesh3d(tire.clone()),
-                            MeshMaterial3d(materials.tire.clone()),
+                            MeshMaterial3d(materials.tires[TIRE_STEPS + 1].clone()),
                             Transform::from_rotation(Quat::from_rotation_z(FRAC_PI_2)),
                         ));
                         wheel.spawn((
@@ -307,6 +334,37 @@ fn pose_wheels(
             * Quat::from_rotation_y(pose.steer)
             * Quat::from_rotation_x(-pose.spin);
         transform.set_if_neq(Transform::from_translation(pose.center).with_rotation(rotation));
+    }
+}
+
+fn color_tires(
+    gravity: Res<avian3d::prelude::Gravity>,
+    materials: Res<VehicleMaterials>,
+    vehicles: Query<&VehicleTelemetry>,
+    mut tires: Query<(&TirePart, &mut MeshMaterial3d<StandardMaterial>)>,
+) {
+    let gravity = gravity.0.length();
+    for (part, mut material) in &mut tires {
+        let Ok(telemetry) = vehicles.get(part.vehicle) else {
+            continue;
+        };
+        let Some(wheel) = telemetry
+            .axles
+            .get(part.axle)
+            .map(|axle| axle.wheels[part.side])
+        else {
+            continue;
+        };
+        let step = if wheel.contact {
+            let mean = telemetry.mean_wheel_load(gravity).max(1.0);
+            ((wheel.load / mean / TIRE_STEP).round() as usize).min(TIRE_STEPS)
+        } else {
+            TIRE_STEPS + 1
+        };
+        let wanted = &materials.tires[step];
+        if material.0.id() != wanted.id() {
+            material.0 = wanted.clone();
+        }
     }
 }
 
