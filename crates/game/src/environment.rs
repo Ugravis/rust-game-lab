@@ -71,9 +71,9 @@ pub struct EnvironmentSettings {
 impl Default for EnvironmentSettings {
     fn default() -> Self {
         Self {
-            sun_elevation: 35.0,
-            sun_azimuth: 240.0,
-            sun_illuminance: 10_000.0,
+            sun_elevation: 26.0,
+            sun_azimuth: 220.0,
+            sun_illuminance: 6_000.0,
             sun_color: Color::srgb(1.0, 0.97, 0.9),
             ambient_brightness: 1500.0,
             ambient_color: Color::srgb(0.85, 0.9, 1.0),
