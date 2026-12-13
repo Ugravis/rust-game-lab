@@ -41,6 +41,15 @@ opt-level = 1
 [profile.dev.package."*"]
 opt-level = 3
 
+# CI tests: build speed over runtime speed. No debug info (faster link, smaller cache)
+# and unoptimized dependencies (Bevy compiles much faster than at opt-level 3).
+[profile.ci]
+inherits = "dev"
+debug = false
+
+[profile.ci.package."*"]
+opt-level = 0
+
 # Release: maximum runtime performance.
 [profile.release]
 codegen-units = 1
