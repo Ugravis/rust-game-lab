@@ -58,7 +58,8 @@ Règles :
 
 Existant ✅ :
 - crate `game` : `terrain`, `camera` (libre, vue d'ensemble, joueur), `tunables` + `debug`, `maps`, `environment`, `sandbox` ;
-- crate `dynamics` (sans ECS) : pneu, ressort, rotation de roue, suspensions indépendante et à essieu rigide, transmission de base (moteur, convertisseur, boîte automatique, différentiels ouverts), direction d'Ackermann, train roulant en sous-pas ; bancs d'essai sans affichage ;
+- crate `dynamics` (sans ECS) : pneu, ressort, rotation de roue, suspensions indépendante et à essieu rigide, transmission de base (moteur avec inertie, convertisseur avec embrayage de démarrage et de pontage, boîte automatique, différentiels ouverts), direction d'Ackermann, train roulant en sous-pas ; bancs d'essai sans affichage ;
+- crate `tunables_meta` : métadonnées des réglages du panneau de debug (groupes de champs), pour que tout crate puisse déclarer des réglages sans dépendre de `game` ;
 - crate `vehicle` : définitions RON avec héritage et composants partagés (moteurs, transmissions, roues : fichiers référencés, surchargeables), création, requête de sol par rayon, simulation, commandes, affichage mécanique.
 
 Les autres crates seront créés à leur premier besoin (**D7**).

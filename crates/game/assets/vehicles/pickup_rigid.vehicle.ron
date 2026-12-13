@@ -1,5 +1,5 @@
-// Test pickup, rigid axles front and rear: one beam per axle carries both wheels, free in
-// heave and roll. A bump on one side tilts the other wheel too; the narrower spring track
+// Test pickup, rigid axles on coil springs front and rear: one beam per axle carries both
+// wheels, free in heave and roll, located by links (a Panhard rod sideways). A bump on one side tilts the other wheel too; the narrower spring track
 // gives less roll stiffness than the independent variant.
 //
 // Springs sit at rest at 60 % of their travel from full droop (see the independent
@@ -15,7 +15,9 @@
                 // Beam, differential, knuckles; without the wheels.
                 axle_mass: 95,
                 roll_inertia: 25,
-                // Coil springs.
+                // Panhard rod height.
+                roll_center_height: 0.45,
+                anti_roll_rate: 18000,
                 spring_track: 1.05,
                 spring: (
                     travel: 0.24,
@@ -34,7 +36,8 @@
                 kind: "Rigid",
                 axle_mass: 110,
                 roll_inertia: 30,
-                // Leaf springs.
+                roll_center_height: 0.45,
+                anti_roll_rate: 6000,
                 spring_track: 1.1,
                 spring: (
                     travel: 0.22,

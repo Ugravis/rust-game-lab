@@ -1,0 +1,11 @@
+// Test pickup, rigid axle on coil springs in front, rigid axle on leaf springs at the rear.
+(
+    extends: "pickup_rigid.vehicle.ron",
+    name: "Pickup - rigid / leaf",
+    axles: {
+        "rear": (
+            bump_height: 0.132,
+            suspension: "suspensions/pickup_leaf_rear.suspension.ron",
+        ),
+    },
+)

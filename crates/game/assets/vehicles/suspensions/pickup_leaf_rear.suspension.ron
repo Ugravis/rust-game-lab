@@ -1,0 +1,27 @@
+// Rear rigid axle on leaf springs, for the test pickups: a semi-elliptic pack per side,
+// under the frame rails, with shock absorbers. The packs carry and locate the axle.
+//
+// Static sprung load per pack 4220 N; rests at 60 % of its travel from full droop:
+// preload = 4220 − rate × 40 % of the travel. Pair it with `bump_height: 0.132`.
+(
+    kind: "Leaf",
+    // Beam, differential, hubs; without the wheels.
+    axle_mass: 110,
+    roll_inertia: 30,
+    spring_track: 1.1,
+    // Spring seats on top of the axle tube: the packs locate the axle there.
+    roll_center_height: 0.5,
+    anti_roll_rate: 0,
+    // Friction between the leaves, N per pack: stiff over small bumps, damps by itself.
+    interleaf_friction: 500,
+    spring: (
+        travel: 0.22,
+        rate: 42000,
+        preload: 520,
+        // Lighter shock absorbers: the pack's friction damps too.
+        bump_damping: 2000,
+        rebound_damping: 4000,
+        stop_rate: 300000,
+        stop_damping: 3000,
+    ),
+)

@@ -9,15 +9,21 @@
 //!
 //! The unsprung masses sit between two springs in series: the suspension to the chassis and
 //! the tire to the ground. The suspension's part of a tire force moves the unsprung mass;
-//! the rest (the components the travel axis cannot take) goes straight to the chassis, at
-//! the contact point.
+//! the rest (the components the travel axis cannot take) goes to the chassis through the
+//! links: the longitudinal part at the contact point, the lateral part at the axle's roll
+//! center. The moment of the lateral force about the roll center stays below it: on a
+//! rigid axle it rolls the beam, on independent corners it presses the wheels (jacking
+//! forces). Total load transfer is unchanged; the roll center only decides how much of it
+//! goes through the springs (body roll) and how much through the links.
+//!
+//! An anti-roll bar per axle opposes the difference of travel between its two wheels.
 
 use std::f32::consts::TAU;
 
 use glam::{Quat, Vec2, Vec3};
 
 use crate::chassis::{ChassisLoad, ChassisState};
-use crate::driveline::{Direction, Driveline, DrivelineParams};
+use crate::driveline::{Direction, DriveTorque, Driveline, DrivelineParams};
 use crate::ground::GroundPlane;
 use crate::spring::SpringParams;
 use crate::steering::{Steering, SteeringParams, ackermann};
@@ -33,6 +39,12 @@ pub const SIDES: [f32; 2] = [-1.0, 1.0];
 const PROBE_LIFT: f32 = 0.5;
 /// Extension the suspensions start at, as a fraction of their travel.
 const INITIAL_EXTENSION: f32 = 0.5;
+/// Below this ground speed (m/s), a wheel stopped by the parking brake is locked: held by
+/// the mechanism, whatever the torque, until the brake is released.
+const PARK_LOCK_SPEED: f32 = 0.3;
+/// Smallest lateral offset of a contact from its axle's center line taken for the jacking
+/// forces, m.
+const MIN_JACKING_LEVER: f32 = 0.1;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct WheelSpec {
@@ -69,6 +81,12 @@ impl SuspensionSpec {
             Self::Independent { spring, .. } | Self::Rigid { spring, .. } => spring,
         }
     }
+
+    pub fn spring_mut(&mut self) -> &mut SpringParams {
+        match self {
+            Self::Independent { spring, .. } | Self::Rigid { spring, .. } => spring,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -83,8 +101,15 @@ pub struct AxleSpec {
     pub driven: bool,
     /// Service brake torque per wheel at full pedal, N·m.
     pub brake_torque: f32,
-    /// Parking brake torque per wheel, N·m.
+    /// Parking brake torque per wheel while the wheel turns, N·m. Once the wheel and the
+    /// vehicle are stopped, the brake locks the wheel instead.
     pub handbrake_torque: f32,
+    /// Anti-roll bar, as a force per meter of travel difference between the two wheels,
+    /// N/m. 0: none.
+    pub anti_roll_rate: f32,
+    /// Height of the roll center above the ground, m: where the links take the lateral
+    /// tire forces. 0: at the ground (no jacking, the most body roll).
+    pub roll_center_height: f32,
     pub wheel: WheelSpec,
     pub suspension: SuspensionSpec,
 }
@@ -99,7 +124,7 @@ pub struct RunningGearSpec {
 }
 
 /// Driver commands for one step.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Controls {
     /// [0, 1].
     pub throttle: f32,
@@ -108,7 +133,23 @@ pub struct Controls {
     /// [-1, 1], positive: left.
     pub steer: f32,
     pub handbrake: bool,
+    /// Engine running.
+    pub ignition: bool,
     pub direction: Direction,
+}
+
+impl Default for Controls {
+    /// A parked vehicle: engine off, neutral, parking brake on.
+    fn default() -> Self {
+        Self {
+            throttle: 0.0,
+            brake: 0.0,
+            steer: 0.0,
+            handbrake: true,
+            ignition: false,
+            direction: Direction::Neutral,
+        }
+    }
 }
 
 /// A ground probe: a ray from a chassis-local point straight down the chassis' -y axis.
@@ -131,6 +172,8 @@ pub struct WheelState {
     pub load: f32,
     /// Slip velocity of the patch of the last substep, m/s (contact frame).
     pub slip: Vec2,
+    /// Locked by the parking brake.
+    pub parked: bool,
 }
 
 /// Position along one degree of freedom and its rate.
@@ -171,6 +214,18 @@ pub struct RunningGear {
     axles: Vec<AxleState>,
     steering: Steering,
     driveline: Driveline,
+}
+
+/// Torques on a wheel for one substep.
+#[derive(Clone, Copy)]
+struct WheelTorques {
+    /// Drive torque, N·m, and its drop per rad/s of wheel speed.
+    drive: f32,
+    drive_damping: f32,
+    /// Brake torque, N·m.
+    brake: f32,
+    /// Parking brake applied: locks the wheel once stopped.
+    park: bool,
 }
 
 /// What a wheel sends back over one substep.
@@ -219,6 +274,20 @@ impl RunningGear {
 
     pub fn spec(&self) -> &RunningGearSpec {
         &self.spec
+    }
+
+    /// Swaps the parameters for others of the same layout (live tuning), keeping the
+    /// state. Ignored if the layout differs (axle count or suspension kinds).
+    pub fn set_spec(&mut self, spec: RunningGearSpec) {
+        let same_layout = spec.axles.len() == self.spec.axles.len()
+            && spec.axles.iter().zip(&self.spec.axles).all(|(a, b)| {
+                std::mem::discriminant(&a.suspension) == std::mem::discriminant(&b.suspension)
+            });
+        if !same_layout {
+            return;
+        }
+        self.driveline.set_params(spec.driveline.clone());
+        self.spec = spec;
     }
 
     pub fn axles(&self) -> &[AxleState] {
@@ -290,7 +359,7 @@ impl RunningGear {
 
     /// Ackermann angles around the non-steered axles' mean position (the rearmost axle if
     /// all steer).
-    fn apply_steering(&mut self) {
+    fn apply_steering(&mut self, speed: f32) {
         let spec = &self.spec;
         let (sum, count) = spec
             .axles
@@ -314,7 +383,7 @@ impl RunningGear {
             .filter(|axle| axle.steered)
             .map(|axle| (reference - axle.position).abs())
             .fold(0.0, f32::max);
-        let angle = self.steering.angle(&spec.steering);
+        let angle = self.steering.angle(&spec.steering, speed);
         for (axle, state) in spec.axles.iter().zip(&mut self.axles) {
             for (wheel, side) in state.wheels.iter_mut().zip(SIDES) {
                 wheel.steer = if axle.steered && wheelbase > 0.0 {
@@ -359,20 +428,22 @@ impl RunningGear {
 
         self.steering
             .update(&self.spec.steering, controls.steer, dt);
-        self.apply_steering();
+        self.apply_steering(velocity.dot(forward));
         let throttle = controls.throttle.clamp(0.0, 1.0);
         self.driveline.set_direction(controls.direction);
+        self.driveline.ignition = controls.ignition;
         self.driveline
             .update_gear(self.driven_omega(), throttle, dt);
         let driven = self.driven_wheel_count();
 
         for k in 0..substeps {
             let t = k as f32 * h;
-            let drive = if driven > 0 {
-                self.driveline.wheel_torque(self.driven_omega(), throttle) / driven as f32
-            } else {
-                0.0
-            };
+            // Each driven wheel gets its share; its speed moves the mean by 1 / driven.
+            let DriveTorque { torque, damping } =
+                self.driveline
+                    .wheel_torque(self.driven_omega(), throttle, h);
+            let share = if driven > 0 { 1.0 / driven as f32 } else { 0.0 };
+            let (drive, drive_damping) = (torque * share, damping * share * share);
             for (index, (axle, state)) in self.spec.axles.iter().zip(&mut self.axles).enumerate() {
                 let frame = Frame {
                     chassis,
@@ -390,9 +461,14 @@ impl RunningGear {
                     } else {
                         0.0
                     };
-                let drive = if axle.driven { drive } else { 0.0 };
+                let torques = WheelTorques {
+                    drive: if axle.driven { drive } else { 0.0 },
+                    drive_damping: if axle.driven { drive_damping } else { 0.0 },
+                    brake,
+                    park: controls.handbrake && axle.handbrake_torque > 0.0,
+                };
                 let ground = [ground[index * 2], ground[index * 2 + 1]];
-                axle_substep(axle, state, &frame, ground, drive, brake, &mut load);
+                axle_substep(axle, state, &frame, ground, torques, &mut load);
             }
         }
         load
@@ -488,6 +564,24 @@ impl RunningGear {
     }
 }
 
+/// A tire force split by [`Frame::split`].
+struct TireSplit {
+    /// Share along the travel axis, N: the unsprung part's.
+    up: f32,
+    /// Lateral share (along the chassis' x), N, sent to the roll center.
+    lateral: f32,
+    /// Lateral offset of the contact from the axle's center line, m.
+    offset: f32,
+    roll_center: Vec3,
+}
+
+/// Anti-roll bar forces on the two wheels (left, right) for their extensions: positive
+/// pushes the wheel away from the chassis, like a spring.
+fn anti_roll(rate: f32, extensions: [f32; 2]) -> [f32; 2] {
+    let force = rate * (extensions[0] - extensions[1]);
+    [-force, force]
+}
+
 /// What every wheel of a substep shares.
 struct Frame<'a> {
     chassis: &'a ChassisState,
@@ -511,12 +605,31 @@ impl Frame<'_> {
         load.add_at(force, start, self.chassis.center_of_mass, self.weight);
     }
 
-    /// Splits a force on an unsprung part: the travel axis' share for the part, the rest
-    /// for the chassis at `point`. Returns the share along `up`.
-    fn split(&self, load: &mut ChassisLoad, force: Vec3, point: Vec3) -> f32 {
-        let along = force.dot(self.up);
-        self.add_load(load, force - self.up * along, point);
-        along
+    /// Splits a tire force on an unsprung part: the travel axis' share for the part, the
+    /// rest for the chassis: the longitudinal part at the contact `point`, the lateral part
+    /// at the roll center, `roll_center_height` above the contact on the center line of
+    /// the axle through `axle_center`.
+    fn split(
+        &self,
+        load: &mut ChassisLoad,
+        force: Vec3,
+        point: Vec3,
+        axle_center: Vec3,
+        roll_center_height: f32,
+    ) -> TireSplit {
+        let up = force.dot(self.up);
+        let across = force - self.up * up;
+        let lateral = across.dot(self.right);
+        self.add_load(load, across - self.right * lateral, point);
+        let offset = (point - axle_center).dot(self.right);
+        let roll_center = point - self.right * offset + self.up * roll_center_height;
+        self.add_load(load, self.right * lateral, roll_center);
+        TireSplit {
+            up,
+            lateral,
+            offset,
+            roll_center,
+        }
     }
 
     fn heading(&self, steer: f32) -> Vec3 {
@@ -529,13 +642,15 @@ fn axle_substep(
     state: &mut AxleState,
     frame: &Frame,
     ground: [Option<GroundPlane>; 2],
-    drive: f32,
-    brake: f32,
+    torques: WheelTorques,
     load: &mut ChassisLoad,
 ) {
     let (chassis, up, t, h) = (frame.chassis, frame.up, frame.t, frame.h);
     let gravity_down = -frame.gravity.dot(up);
     let half_track = axle.track * 0.5;
+    let rc_height = axle.roll_center_height;
+    let local = Vec3::new(0.0, axle.bump_height, axle.position);
+    let axle_center = chassis.point_at(local, t);
     match (&axle.suspension, &mut state.suspension) {
         (
             SuspensionSpec::Independent {
@@ -545,9 +660,12 @@ fn axle_substep(
             SuspensionState::Independent(travels),
         ) => {
             let mass = unsprung_mass + axle.wheel.mass;
+            let bar = anti_roll(
+                axle.anti_roll_rate,
+                [travels[0].position, travels[1].position],
+            );
             for side in 0..2 {
-                let local = Vec3::new(SIDES[side] * half_track, axle.bump_height, axle.position);
-                let mount = chassis.point_at(local, t);
+                let mount = chassis.point_at(local + Vec3::X * (SIDES[side] * half_track), t);
                 let travel = &mut travels[side];
                 let center = mount - up * travel.position;
                 let velocity = chassis.velocity_at(mount) - up * travel.rate;
@@ -560,14 +678,27 @@ fn axle_substep(
                     center,
                     velocity,
                     heading,
-                    drive,
-                    brake,
+                    torques,
                     h,
                 ) {
-                    Some(contact) => frame.split(load, contact.force, contact.point),
+                    Some(contact) => {
+                        let split =
+                            frame.split(load, contact.force, contact.point, axle_center, rc_height);
+                        // The links carry the lateral force along the line from the contact
+                        // to the roll center: its vertical part lifts the chassis there and
+                        // presses the wheel down by as much.
+                        let lever = if split.offset.abs() < MIN_JACKING_LEVER {
+                            MIN_JACKING_LEVER.copysign(split.offset)
+                        } else {
+                            split.offset
+                        };
+                        let jacking = -split.lateral * rc_height / lever;
+                        frame.add_load(load, up * jacking, split.roll_center);
+                        split.up - jacking
+                    }
                     None => 0.0,
                 };
-                let spring_force = spring.force(travel.position, travel.rate);
+                let spring_force = spring.force(travel.position, travel.rate) + bar[side];
                 travel.rate += ((spring_force - tire_up) / mass + gravity_down) * h;
                 travel.position += travel.rate * h;
 
@@ -589,10 +720,8 @@ fn axle_substep(
             let wheel_mass = axle.wheel.mass;
             let mass = axle_mass + 2.0 * wheel_mass;
             let inertia = roll_inertia + 2.0 * wheel_mass * half_track * half_track;
-            let local = Vec3::new(0.0, axle.bump_height, axle.position);
-            let mount = chassis.point_at(local, t);
-            let mount_velocity = chassis.velocity_at(mount);
-            let center = mount - up * heave.position;
+            let mount_velocity = chassis.velocity_at(axle_center);
+            let center = axle_center - up * heave.position;
             let (sin, cos) = roll.position.sin_cos();
 
             // Generalized forces: heave (positive: down) and roll torque.
@@ -612,24 +741,36 @@ fn axle_substep(
                     center + arm,
                     velocity,
                     heading,
-                    drive,
-                    brake,
+                    torques,
                     h,
                 ) {
-                    let tire_up = frame.split(load, contact.force, contact.point);
-                    heave_force -= tire_up;
-                    roll_torque += lever * cos * tire_up;
+                    let split =
+                        frame.split(load, contact.force, contact.point, axle_center, rc_height);
+                    heave_force -= split.up;
+                    // The lateral force acts below the roll center, where the beam is
+                    // located: it rolls the beam.
+                    roll_torque += lever * cos * split.up + rc_height * split.lateral;
                 }
             }
-            for side in SIDES {
-                let lever = side * spring_track * 0.5;
-                let extension = heave.position - lever * sin;
-                let rate = heave.rate - lever * cos * roll.rate;
-                let force = spring.force(extension, rate);
+            let springs = SIDES.map(|side| side * spring_track * 0.5);
+            let bars = SIDES.map(|side| side * half_track);
+            let bar = anti_roll(
+                axle.anti_roll_rate,
+                bars.map(|lever| heave.position - lever * sin),
+            );
+            let mut push = |lever: f32, force: f32| {
                 heave_force += force;
                 roll_torque -= lever * cos * force;
                 let anchor = chassis.point_at(local + Vec3::X * lever, t);
                 frame.add_load(load, up * force, anchor);
+            };
+            for lever in springs {
+                let extension = heave.position - lever * sin;
+                let rate = heave.rate - lever * cos * roll.rate;
+                push(lever, spring.force(extension, rate));
+            }
+            for (lever, force) in bars.into_iter().zip(bar) {
+                push(lever, force);
             }
             heave.rate += heave_force / mass * h;
             heave.position += heave.rate * h;
@@ -643,6 +784,30 @@ fn axle_substep(
     }
 }
 
+/// Wheel speed after one substep of `dt` under `torque` (explicit) and the resisting
+/// `friction`, with `stiffness` (N·m per rad/s) integrated implicitly. A parked wheel
+/// stays locked.
+fn spin(
+    wheel: &mut WheelState,
+    spec: &WheelSpec,
+    torques: &WheelTorques,
+    torque: f32,
+    friction: f32,
+    stiffness: f32,
+    dt: f32,
+) {
+    if !torques.park {
+        wheel.parked = false;
+    }
+    if wheel.parked {
+        wheel.omega = 0.0;
+        return;
+    }
+    let inertia = spec.inertia + dt * (stiffness + torques.drive_damping);
+    wheel.omega = integrate_spin(wheel.omega, inertia, torque, friction, dt);
+    wheel.angle = (wheel.angle + wheel.omega * dt).rem_euclid(TAU);
+}
+
 /// One substep of a wheel: tire forces from the ground, then spin. Returns the ground's
 /// force on the wheel, or `None` in the air.
 fn wheel_substep(
@@ -652,11 +817,11 @@ fn wheel_substep(
     center: Vec3,
     velocity: Vec3,
     heading: Vec3,
-    drive: f32,
-    brake: f32,
+    torques: WheelTorques,
     dt: f32,
 ) -> Option<WheelContact> {
     let tire = &spec.tire;
+    let brake = torques.brake;
     let touching = ground
         .map(|plane| (plane, plane.height_of(center)))
         .filter(|(_, height)| *height < tire.radius);
@@ -664,8 +829,9 @@ fn wheel_substep(
         wheel.tire = TireState::default();
         wheel.load = 0.0;
         wheel.slip = Vec2::ZERO;
-        wheel.omega = integrate_spin(wheel.omega, spec.inertia, drive, brake, dt);
-        wheel.angle = (wheel.angle + wheel.omega * dt).rem_euclid(TAU);
+        // In the air, a wheel the brake stopped locks too.
+        wheel.parked |= torques.park && wheel.omega == 0.0;
+        spin(wheel, spec, &torques, torques.drive, brake, 0.0, dt);
         return None;
     };
     let normal = plane.normal;
@@ -686,19 +852,22 @@ fn wheel_substep(
     );
     let force = wheel.tire.step(tire, slip, forward_speed, vertical, dt);
 
+    // Parking brake: the wheel locks once the brake has stopped it and the vehicle with
+    // it. While rolling, it only brakes: no abrupt stop.
+    wheel.parked |= torques.park && wheel.omega == 0.0 && forward_speed.abs() < PARK_LOCK_SPEED;
     let friction = brake + tire.rolling_resistance * vertical * loaded_radius;
     // The tire force grows as the wheel spins faster: integrated implicitly, it adds
     // inertia instead of feeding back a stale force.
     let slip_rate = wheel.tire.longitudinal_slip_rate(tire, forward_speed, dt);
-    let inertia = spec.inertia + dt * slip_rate * rolling_radius * loaded_radius;
-    wheel.omega = integrate_spin(
-        wheel.omega,
-        inertia,
-        drive - force.x * loaded_radius,
+    spin(
+        wheel,
+        spec,
+        &torques,
+        torques.drive - force.x * loaded_radius,
         friction,
+        slip_rate * rolling_radius * loaded_radius,
         dt,
     );
-    wheel.angle = (wheel.angle + wheel.omega * dt).rem_euclid(TAU);
     wheel.load = vertical;
     wheel.slip = slip;
     Some(WheelContact {

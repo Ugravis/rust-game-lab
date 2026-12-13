@@ -1,0 +1,24 @@
+// Front rigid axle on leaf springs, for the test pickups (old-school 4×4 layout).
+//
+// Static sprung load per pack 5100 N; rests at 60 % of its travel from full droop:
+// preload = 5100 − rate × 40 % of the travel. Pair it with `bump_height: 0.144`.
+(
+    kind: "Leaf",
+    // Beam, differential, knuckles; without the wheels.
+    axle_mass: 95,
+    roll_inertia: 25,
+    spring_track: 1.0,
+    roll_center_height: 0.5,
+    anti_roll_rate: 15000,
+    interleaf_friction: 400,
+    spring: (
+        travel: 0.24,
+        // Stiffer than the coils it replaces: a leaf pack also has to locate the axle.
+        rate: 38000,
+        preload: 1450,
+        bump_damping: 2000,
+        rebound_damping: 4000,
+        stop_rate: 300000,
+        stop_damping: 3000,
+    ),
+)

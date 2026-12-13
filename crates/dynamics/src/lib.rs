@@ -23,12 +23,13 @@ pub use glam;
 
 pub use chassis::{ChassisLoad, ChassisState};
 pub use driveline::{
-    ConverterParams, Direction, Driveline, DrivelineParams, EngineParams, GearboxParams,
+    ConverterParams, Direction, DriveTorque, Driveline, DrivelineParams, EngineParams,
+    GearboxParams,
 };
 pub use ground::GroundPlane;
 pub use running_gear::{
     AxleSpec, Controls, Probe, RunningGear, RunningGearSpec, SuspensionSpec, WheelPose, WheelSpec,
 };
-pub use spring::SpringParams;
+pub use spring::{SpringKind, SpringParams};
 pub use steering::{Steering, SteeringParams};
 pub use tire::{TireParams, TireState};

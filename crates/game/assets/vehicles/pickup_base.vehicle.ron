@@ -51,6 +51,9 @@
         max_angle_deg: 32,
         rate: 2.0,
         return_rate: 3.0,
+        // Speed-sensitive assist: from 90 km/h, 30 % of the lock left.
+        high_speed: 25,
+        high_speed_lock: 0.3,
     ),
     // Components: data files of their own, shared between vehicles.
     engine: "engines/v6_3l5_petrol.engine.ron",

@@ -12,7 +12,11 @@
         longitudinal_relaxation: 0.15,
         lateral_relaxation: 0.4,
         carcass_damping: 6000,
+        // At the reference load (about a corner of the pickup); per newton, the grip drops
+        // as the load rises.
         friction: 1.0,
+        reference_load: 5000,
+        load_sensitivity: 0.12,
         rolling_resistance: 0.015,
     ),
 )

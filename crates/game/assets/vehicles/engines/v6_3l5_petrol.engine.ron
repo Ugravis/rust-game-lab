@@ -4,6 +4,9 @@
     torque_curve: [[800, 240], [1500, 300], [2500, 340], [3800, 360], [5000, 330], [5800, 290]],
     idle_rpm: 750,
     max_rpm: 6000,
-    drag_torque: 15,
-    drag_per_rpm: 0.006,
+    // Friction and pumping at closed throttle: about 2 bar of mean pressure at 2000 rpm.
+    drag_torque: 40,
+    drag_per_rpm: 0.012,
+    // Crankshaft, flywheel and converter pump, kg·m².
+    inertia: 0.25,
 )

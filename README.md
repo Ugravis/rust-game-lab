@@ -72,12 +72,13 @@ Player camera (drives the active vehicle, the rigid-axle pickup at start; the te
 | `Z` / `W` / up | Throttle; brakes first when rolling backwards |
 | `S` / down | Brake; reverse once nearly stopped |
 | `Q` `D` / `A` `D` / left, right | Steer |
-| `P` | Parking brake on / off |
+| `I` | Engine on / off (vehicles start parked: engine off, parking brake on) |
+| `P` | Parking brake on / off; while on, the throttle does nothing |
 | `Tab` / `Shift` + `Tab` | Next / previous vehicle |
 | `V` | First ↔ third person |
 | Mouse | Look around; the view swings back after a moment, only while the vehicle moves |
 | Mouse wheel | Third-person distance |
-| `R` | Put the vehicle back on its wheels where it stands |
+| `R` | Put the vehicle back on its wheels where it stands, dropped from 1.5 m |
 
 Vehicle definitions live in `crates/game/assets/vehicles/*.vehicle.ron`; the components they reference (engines, transmissions, wheels) in its subfolders. Hot-reloaded with `dev`: editing a vehicle or one of its components rebuilds it in its bay.
 
@@ -99,7 +100,10 @@ On macOS laptops, hold `fn` for the `F` keys.
 ├── .cargo/config.toml    # cargo aliases (dev, perf, lint)
 ├── bacon.toml            # bacon jobs (dev, lint)
 ├── crates/
-│   └── game/             # executable: window setup, plugin assembly
+│   ├── game/             # executable: window setup, plugin assembly, debug panel
+│   ├── dynamics/         # vehicle dynamics as pure math (no ECS), headless test benches
+│   ├── vehicle/          # vehicles in the ECS: definitions, simulation, input, display
+│   └── tunables_meta/    # debug panel metadata shared by crates declaring tunables
 └── .github/              # CI, PR template, dependabot
 ```
 

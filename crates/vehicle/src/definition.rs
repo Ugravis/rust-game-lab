@@ -22,7 +22,7 @@ use std::fmt;
 
 use ::dynamics::{
     AxleSpec, ConverterParams, DrivelineParams, EngineParams, GearboxParams, RunningGearSpec,
-    SpringParams, SteeringParams, SuspensionSpec, TireParams, WheelSpec,
+    SpringKind, SpringParams, SteeringParams, SuspensionSpec, TireParams, WheelSpec,
 };
 use bevy::asset::io::Reader;
 use bevy::asset::{AssetLoader, AssetPath, LoadContext, ReadAssetBytesError};
@@ -92,7 +92,7 @@ pub struct AxleDef {
     pub driven: bool,
     /// Per wheel, N·m.
     pub brake_torque: f32,
-    /// Per wheel, N·m.
+    /// Per wheel while the wheel turns, N·m. Stopped, the wheel locks.
     pub handbrake_torque: f32,
     /// Usually a reference to a `*.wheel.ron` file.
     pub wheel: WheelDef,
@@ -122,6 +122,9 @@ pub struct TireDef {
     pub lateral_relaxation: f32,
     pub carcass_damping: f32,
     pub friction: f32,
+    /// N.
+    pub reference_load: f32,
+    pub load_sensitivity: f32,
     pub rolling_resistance: f32,
 }
 
@@ -139,19 +142,63 @@ pub struct SpringDef {
 }
 
 /// See [`SuspensionSpec`]. Written `(kind: "Independent", ...)`.
+///
+/// Every kind gives its roll center height above the ground (m) and its anti-roll bar
+/// rate (N/m of travel difference, 0: none), see [`AxleSpec`].
 #[derive(Deserialize, Debug, Clone)]
 #[serde(tag = "kind")]
 pub enum SuspensionDef {
+    /// Coil springs, one wheel each.
     Independent {
         spring: SpringDef,
         unsprung_mass: f32,
+        roll_center_height: f32,
+        anti_roll_rate: f32,
     },
+    /// Rigid axle on coil springs, located by links (Panhard rod: the roll center).
     Rigid {
         spring: SpringDef,
         spring_track: f32,
         axle_mass: f32,
         roll_inertia: f32,
+        roll_center_height: f32,
+        anti_roll_rate: f32,
     },
+    /// Rigid axle on leaf springs: the packs carry and locate the axle (roll center near
+    /// the spring seats). `spring` is the pack's rate and the shock absorbers' damping;
+    /// `interleaf_friction`, N per pack, the dry friction between its leaves.
+    Leaf {
+        spring: SpringDef,
+        interleaf_friction: f32,
+        spring_track: f32,
+        axle_mass: f32,
+        roll_inertia: f32,
+        roll_center_height: f32,
+        anti_roll_rate: f32,
+    },
+}
+
+impl SuspensionDef {
+    /// (roll center height, anti-roll rate).
+    fn roll(&self) -> (f32, f32) {
+        match *self {
+            Self::Independent {
+                roll_center_height,
+                anti_roll_rate,
+                ..
+            }
+            | Self::Rigid {
+                roll_center_height,
+                anti_roll_rate,
+                ..
+            }
+            | Self::Leaf {
+                roll_center_height,
+                anti_roll_rate,
+                ..
+            } => (roll_center_height, anti_roll_rate),
+        }
+    }
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -160,6 +207,9 @@ pub struct SteeringDef {
     pub max_angle_deg: f32,
     pub rate: f32,
     pub return_rate: f32,
+    /// m/s; 0: lock never reduced.
+    pub high_speed: f32,
+    pub high_speed_lock: f32,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -171,6 +221,8 @@ pub struct EngineDef {
     pub max_rpm: f32,
     pub drag_torque: f32,
     pub drag_per_rpm: f32,
+    /// kg·m².
+    pub inertia: f32,
 }
 
 /// Everything between the engine and the axles' differentials.
@@ -187,6 +239,10 @@ pub struct ConverterDef {
     pub stall_rpm: f32,
     pub max_torque_ratio: f32,
     pub coupling_speed_ratio: f32,
+    /// 1: first gear; 0: no lock-up clutch.
+    pub lockup_gear: usize,
+    pub lockup_rpm: f32,
+    pub lockup_torque: f32,
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -217,9 +273,11 @@ impl VehicleDefinition {
             lateral_relaxation: t.lateral_relaxation,
             carcass_damping: t.carcass_damping,
             friction: t.friction,
+            reference_load: t.reference_load,
+            load_sensitivity: t.load_sensitivity,
             rolling_resistance: t.rolling_resistance,
         };
-        let spring = |s: &SpringDef| SpringParams {
+        let spring = |s: &SpringDef, friction: f32, kind: SpringKind| SpringParams {
             travel: s.travel,
             rate: s.rate,
             preload: s.preload,
@@ -227,7 +285,10 @@ impl VehicleDefinition {
             rebound_damping: s.rebound_damping,
             stop_rate: s.stop_rate,
             stop_damping: s.stop_damping,
+            friction,
+            kind,
         };
+        let coil = |s: &SpringDef| spring(s, 0.0, SpringKind::Coil);
         let mut axles: Vec<AxleSpec> = self
             .axles
             .values()
@@ -239,6 +300,8 @@ impl VehicleDefinition {
                 driven: axle.driven,
                 brake_torque: axle.brake_torque,
                 handbrake_torque: axle.handbrake_torque,
+                roll_center_height: axle.suspension.roll().0,
+                anti_roll_rate: axle.suspension.roll().1,
                 wheel: WheelSpec {
                     tire: tire(&axle.wheel.tire),
                     mass: axle.wheel.mass,
@@ -248,8 +311,9 @@ impl VehicleDefinition {
                     SuspensionDef::Independent {
                         spring: s,
                         unsprung_mass,
+                        ..
                     } => SuspensionSpec::Independent {
-                        spring: spring(s),
+                        spring: coil(s),
                         unsprung_mass: *unsprung_mass,
                     },
                     SuspensionDef::Rigid {
@@ -257,8 +321,22 @@ impl VehicleDefinition {
                         spring_track,
                         axle_mass,
                         roll_inertia,
+                        ..
                     } => SuspensionSpec::Rigid {
-                        spring: spring(s),
+                        spring: coil(s),
+                        spring_track: *spring_track,
+                        axle_mass: *axle_mass,
+                        roll_inertia: *roll_inertia,
+                    },
+                    SuspensionDef::Leaf {
+                        spring: s,
+                        interleaf_friction,
+                        spring_track,
+                        axle_mass,
+                        roll_inertia,
+                        ..
+                    } => SuspensionSpec::Rigid {
+                        spring: spring(s, *interleaf_friction, SpringKind::Leaf),
                         spring_track: *spring_track,
                         axle_mass: *axle_mass,
                         roll_inertia: *roll_inertia,
@@ -276,6 +354,8 @@ impl VehicleDefinition {
                 max_angle: self.steering.max_angle_deg.to_radians(),
                 rate: self.steering.rate,
                 return_rate: self.steering.return_rate,
+                high_speed: self.steering.high_speed,
+                high_speed_lock: self.steering.high_speed_lock,
             },
             driveline: DrivelineParams {
                 engine: EngineParams {
@@ -289,11 +369,15 @@ impl VehicleDefinition {
                     max_rpm: self.engine.max_rpm,
                     drag_torque: self.engine.drag_torque,
                     drag_per_rpm: self.engine.drag_per_rpm,
+                    inertia: self.engine.inertia,
                 },
                 converter: ConverterParams {
                     stall_rpm: converter.stall_rpm,
                     max_torque_ratio: converter.max_torque_ratio,
                     coupling_speed_ratio: converter.coupling_speed_ratio,
+                    lockup_gear: converter.lockup_gear,
+                    lockup_rpm: converter.lockup_rpm,
+                    lockup_torque: converter.lockup_torque,
                 },
                 gearbox: GearboxParams {
                     forward: gearbox.forward.clone(),
@@ -541,7 +625,7 @@ mod tests {
     fn tagged_suspension_deserializes_from_a_value() {
         let spring = "(travel: 0.2, rate: 1, preload: 1, bump_damping: 1, rebound_damping: 1, stop_rate: 1, stop_damping: 1)";
         let text = format!(
-            r#"(kind: "Rigid", spring: {spring}, spring_track: 1.1, axle_mass: 100, roll_inertia: 30)"#
+            r#"(kind: "Rigid", spring: {spring}, spring_track: 1.1, axle_mass: 100, roll_inertia: 30, roll_center_height: 0.4, anti_roll_rate: 0)"#
         );
         let parsed: SuspensionDef = value(&text).into_rust().unwrap();
         assert!(matches!(parsed, SuspensionDef::Rigid { spring_track, .. } if spring_track == 1.1));
@@ -617,11 +701,29 @@ mod tests {
 
     #[test]
     fn test_pickups_resolve() {
-        for (file, rigid) in [
-            ("pickup_independent.vehicle.ron", false),
-            ("pickup_rigid.vehicle.ron", true),
+        // Suspension of each axle, front then rear: independent, rigid on coils, on leaves.
+        #[derive(Debug, PartialEq)]
+        enum Kind {
+            Independent,
+            Coil,
+            Leaf,
+        }
+        let kind = |suspension: &SuspensionSpec| match suspension {
+            SuspensionSpec::Independent { .. } => Kind::Independent,
+            SuspensionSpec::Rigid { spring, .. } => match spring.kind {
+                SpringKind::Coil => Kind::Coil,
+                SpringKind::Leaf => Kind::Leaf,
+            },
+        };
+        for (file, expected) in [
+            ("pickup_independent", [Kind::Independent, Kind::Independent]),
+            ("pickup_rigid", [Kind::Coil, Kind::Coil]),
+            ("pickup_independent_leaf", [Kind::Independent, Kind::Leaf]),
+            ("pickup_rigid_leaf", [Kind::Coil, Kind::Leaf]),
+            ("pickup_leaf", [Kind::Leaf, Kind::Leaf]),
         ] {
-            let spec = load_game_definition(file).running_gear();
+            let file = format!("{file}.vehicle.ron");
+            let spec = load_game_definition(&file).running_gear();
             assert_eq!(
                 spec.driveline.gearbox.forward.len(),
                 8,
@@ -633,11 +735,11 @@ mod tests {
                 "front first"
             );
             assert!(spec.axles[0].steered && spec.axles[1].driven);
-            for axle in &spec.axles {
-                assert_eq!(
-                    matches!(axle.suspension, SuspensionSpec::Rigid { .. }),
-                    rigid
-                );
+            for (axle, expected) in spec.axles.iter().zip(&expected) {
+                assert_eq!(&kind(&axle.suspension), expected, "{file}");
+                if *expected == Kind::Leaf {
+                    assert!(axle.suspension.spring().friction > 0.0);
+                }
                 assert_eq!(axle.wheel.tire.radius, 0.39, "inherited from the base");
             }
         }
