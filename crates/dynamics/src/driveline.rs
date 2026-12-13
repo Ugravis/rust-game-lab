@@ -147,6 +147,8 @@ pub struct Driveline {
     pub ignition: bool,
     /// Lock-up clutch engaged.
     pub locked_up: bool,
+    /// Engine load: share of its full torque asked for, idle governor included, [0, 1].
+    pub load: f32,
     shift_timer: f32,
     /// Engine speed, rad/s: the integrated state.
     engine_speed: f32,
@@ -165,6 +167,7 @@ impl Driveline {
             engine_rpm: 0.0,
             ignition: false,
             locked_up: false,
+            load: 0.0,
             shift_timer: 0.0,
             engine_speed: 0.0,
             capacity: 0.0,
@@ -240,6 +243,7 @@ impl Driveline {
         } else {
             0.0
         };
+        self.load = throttle;
         let engine_torque =
             throttle * engine.torque_at(rpm) - (1.0 - throttle) * engine.drag_at(rpm);
 

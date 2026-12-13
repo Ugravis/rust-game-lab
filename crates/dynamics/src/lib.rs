@@ -28,7 +28,8 @@ pub use driveline::{
 };
 pub use ground::GroundPlane;
 pub use running_gear::{
-    AxleSpec, Controls, Probe, RunningGear, RunningGearSpec, SuspensionSpec, WheelPose, WheelSpec,
+    AxleSpec, AxleState, Controls, Probe, RunningGear, RunningGearSpec, SuspensionSpec,
+    SuspensionState, Travel, WheelPose, WheelSpec, WheelState,
 };
 pub use spring::{SpringKind, SpringParams};
 pub use steering::{Steering, SteeringParams};
