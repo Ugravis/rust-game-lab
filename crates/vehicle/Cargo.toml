@@ -15,6 +15,7 @@ bevy = { workspace = true }
 bevy-inspector-egui = { workspace = true, optional = true }
 avian3d = { workspace = true }
 dynamics = { workspace = true }
+hud = { workspace = true }
 tunables_meta = { workspace = true }
 ron = { workspace = true }
 serde = { workspace = true }

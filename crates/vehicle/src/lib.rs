@@ -1,5 +1,5 @@
 //! Vehicles in the ECS: definitions, spawning, ground contacts, simulation, driver input
-//! and display. The math lives in [`dynamics`]; this crate gathers its inputs, calls it
+//! display and HUD panels (needs [`hud::HudPlugin`]). The math lives in [`dynamics`]; this crate gathers its inputs, calls it
 //! and applies its outputs.
 //!
 //! Spawn a vehicle with a [`Vehicle`] component (its definition and home pose): it is built
@@ -9,8 +9,10 @@
 mod build;
 mod control;
 mod definition;
+mod hud;
 mod scales;
 mod sim;
+mod telemetry;
 mod view;
 
 use avian3d::prelude::{PhysicsSchedule, PhysicsStepSystems};
@@ -22,6 +24,7 @@ pub use control::{ActiveVehicle, DriverSettings, VehicleControls, VehicleInputEn
 pub use definition::{VehicleDefinition, VehicleDefinitionLoader};
 pub use scales::PhysicsScales;
 pub use sim::{SimulationSettings, VehicleSimulation};
+pub use telemetry::{AxleTelemetry, EngineTelemetry, VehicleTelemetry, WheelTelemetry};
 
 pub struct VehiclePlugin;
 
@@ -46,8 +49,10 @@ impl Plugin for VehiclePlugin {
                 build::plugin,
                 control::plugin,
                 sim::plugin,
+                telemetry::plugin,
                 scales::plugin,
                 view::plugin,
+                hud::plugin,
             ));
     }
 }

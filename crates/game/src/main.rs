@@ -45,16 +45,34 @@ fn main() -> AppExit {
         maps::MapsPlugin,
         sandbox::SandboxPlugin,
         terrain::TerrainPlugin,
+        hud::HudPlugin,
         vehicle::VehiclePlugin,
     ));
 
     #[cfg(any(feature = "dev", feature = "fps"))]
     app.add_plugins(debug::DebugPlugin);
 
+    app.add_systems(Startup, set_hud_font).configure_sets(
+        Update,
+        // HUD keys stay quiet while a text field has the keyboard.
+        hud::HudSystems::Input.run_if(resource_equals(cursor_capture::KeyboardOverExternalUi(
+            false,
+        ))),
+    );
+
     #[cfg(feature = "dev")]
     app.add_systems(Startup, maximize_window);
 
     app.run()
+}
+
+/// The HUD's fonts: Bevy's built-in one lacks accents, symbols (°) and icons.
+fn set_hud_font(mut commands: Commands, assets: Res<AssetServer>) {
+    commands.insert_resource(hud::theme::HudFonts {
+        regular: assets.load("fonts/Inter-Regular.ttf"),
+        strong: assets.load("fonts/Inter-SemiBold.ttf"),
+        icons: assets.load("fonts/Lucide.ttf"),
+    });
 }
 
 /// Fills the display's work area while keeping the window decorated (not fullscreen).

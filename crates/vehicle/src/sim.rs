@@ -16,6 +16,7 @@ use bevy::prelude::*;
 use crate::VehicleSystems;
 use crate::control::VehicleControls;
 use crate::scales::PhysicsScales;
+use crate::telemetry::VehicleTelemetry;
 use tunables_meta::Group;
 
 pub(crate) fn plugin(app: &mut App) {
@@ -47,6 +48,7 @@ impl Default for SimulationSettings {
 
 /// The running gear of a built vehicle and its ground contacts.
 #[derive(Component)]
+#[require(VehicleTelemetry)]
 pub struct VehicleSimulation {
     pub gear: RunningGear,
     /// The definition's parameters, before [`PhysicsScales`].
@@ -69,7 +71,7 @@ impl VehicleSimulation {
     }
 }
 
-fn simulate(
+pub(crate) fn simulate(
     time: Res<Time<Physics>>,
     gravity: Res<Gravity>,
     settings: Res<SimulationSettings>,
